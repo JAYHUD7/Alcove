@@ -172,6 +172,30 @@ class GameDb(ctx: Context) : SQLiteOpenHelper(ctx, "odin.db", null, 1) {
         return JSONArray(buckets.toList())
     }
 
+    /** For the profile page: seconds per local day (oldest first), totals, and recent per-game time. */
+    fun playStats(days: Int): JSONObject {
+        val tz = java.util.TimeZone.getDefault()
+        val now = System.currentTimeMillis()
+        fun day(t: Long) = Math.floorDiv(t + tz.getOffset(t), 86_400_000L)
+        val today = day(now)
+        val buckets = LongArray(days)
+        var count = 0; var longest = 0L; var first = 0L; var total = 0L
+        val month = HashMap<String, Long>()
+        readableDatabase.rawQuery("SELECT id, start, seconds FROM sessions", null).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0); val start = c.getLong(1); val sec = c.getLong(2)
+                if (sec < 30) continue
+                count++; total += sec; if (sec > longest) longest = sec
+                if (first == 0L || start < first) first = start
+                val d = (day(start) - (today - days + 1)).toInt()
+                if (d in 0 until days) buckets[d] += sec
+                if (now - start < 30 * 86_400_000L) month[id] = (month[id] ?: 0L) + sec
+            }
+        }
+        return JSONObject().put("days", JSONArray(buckets.toList())).put("sessions", count).put("longest", longest)
+            .put("first", first).put("total", total).put("month", JSONObject(month as Map<*, *>))
+    }
+
     // ------------------------------------------------------------------ tags & overrides
 
     fun setTags(id: String, tags: List<String>) {

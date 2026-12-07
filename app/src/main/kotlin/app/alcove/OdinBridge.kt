@@ -150,12 +150,52 @@ class OdinBridge(private val a: MainActivity) {
     @JavascriptInterface fun getDeviceStatus(): String = a.device.status().toString()
     @JavascriptInterface fun getStorage(): String = a.device.storage().toString()
 
-    /** Cached RetroAchievements summary (or null); a refresh runs in the background → odinOnRA(json) */
+    // ================================================================ RetroAchievements + profile
+
+    /** Profile summary from cache (or null when signed out); a refresh runs in the background → odinOnRA(json). */
     @JavascriptInterface
     fun getRetroAchievements(force: Boolean): String? {
-        Thread { a.ra.refresh(force)?.let { a.js("window.odinOnRA && window.odinOnRA($it)") } }.start()
-        return a.ra.cached()
+        Thread { a.ra.summary(force)?.let { a.js("window.odinOnRA && window.odinOnRA($it)") } }.start()
+        return a.ra.cachedSummary()
     }
+
+    /** Checks the account with the server and keeps it → odinOnRASignIn(reqId, {ok, error?, user?}). */
+    @JavascriptInterface
+    fun raSignIn(reqId: String, user: String, key: String) {
+        Thread { val r = a.ra.signIn(user, key); a.js("window.odinOnRASignIn && window.odinOnRASignIn(${JSONObject.quote(reqId)}, $r)") }.start()
+    }
+    @JavascriptInterface fun raSignOut() = a.ra.signOut()
+    /** A RetroAchievements Web API key on the clipboard (32 letters and digits), else "". Only that shape is ever passed on. */
+    @JavascriptInterface
+    fun clipboardKey(): String {
+        val task = java.util.concurrent.FutureTask {
+            val cm = a.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(a)?.toString()?.trim() ?: ""
+        }
+        a.runOnUiThread(task)
+        val t = runCatching { task.get(1, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault("")
+        return if (Regex("[A-Za-z0-9]{32}").matches(t)) t else ""
+    }
+    /** Forget every match and game list, then match again → odinOnRAState. */
+    @JavascriptInterface fun raRematch() { Thread { a.ra.rematch(); a.ra.sync(true)?.let { a.js("window.odinOnRAState && window.odinOnRAState($it)") } }.start() }
+
+    /** {signedIn, user, matches: {itemId: raGameId (0 = none)}, progress: {raGameId: {n, hc, max, award…}}} from cache.
+     *  Matching new games and fetching progress runs in the background → odinOnRAState(json) if anything changed. */
+    @JavascriptInterface
+    fun getRAState(sync: Boolean, force: Boolean): String {
+        if (sync) Thread { a.ra.sync(force)?.let { a.js("window.odinOnRAState && window.odinOnRAState($it)") } }.start()
+        return a.ra.cachedState()
+    }
+
+    /** One game's achievements with your unlocks → odinOnRAGame(reqId, json|null). Cached copy is returned at once. */
+    @JavascriptInterface
+    fun getRAGame(reqId: String, gameId: Int, force: Boolean): String? {
+        Thread { val r = a.ra.game(gameId, force); a.js("window.odinOnRAGame && window.odinOnRAGame(${JSONObject.quote(reqId)}, ${r ?: "null"})") }.start()
+        return if (force) null else runCatching { java.io.File(a.cacheDir, "ra/game-$gameId.json").takeIf { it.isFile }?.readText() }.getOrNull()
+    }
+
+    /** Play history for the profile: per-day seconds (last 182 days), session count, longest session, first session, per-game seconds this month. */
+    @JavascriptInterface fun getPlayStats(): String = db.playStats(182).toString()
 
     // ================================================================ files, settings, system
 

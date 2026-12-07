@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         sessions = Sessions(db)
         secrets = Secrets(this)
         device = DeviceInfo(this, library)
-        ra = RetroAchievements(secrets, cacheDir)
+        ra = RetroAchievements(secrets, cacheDir, library)
         var lastProgress = 0L
         recompa = RecompaCatalog(cacheDir)
         library.recompa = recompa

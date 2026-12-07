@@ -47,9 +47,10 @@ automatically. If several devices are connected, set `ADB_SERIAL`.
 | B | Back |
 | X, or hold on touch | Options: favorite, details, open emulator, play with…, port of…, cover, rename, hide, uninstall (apps) |
 | Y | Search |
-| L1 / R1 | Home · Systems · Apps · Search |
+| L1 / R1 | Home · Systems · Achievements (when signed in) · Apps · Search |
 | L2 / R2 | Jump a letter in A–Z lists (a big letter shows where you are), a page in play-order lists |
 | Start | Settings |
+| Select | Profile: play time, activity, completed games |
 | R3 | Game details |
 
 **Layouts:** five, in Settings › Look & feel (also interface size, background, sounds, vibration, launch animation):
@@ -87,6 +88,15 @@ Your own: make a folder in `/sdcard/Alcove/sounds/` (e.g. `sounds/mine/`) with f
 replace (`move`, `select`, `back`, `tab`, `open`, `toggle`, `heavy`, `error`, `launch`, `return`; wav/mp3/ogg/m4a/flac).
 It appears in Settings › Sound style; any sound you leave out uses Soft. `sounds/README.txt` on the device explains it too.
 
+**RetroAchievements:** sign in with your username and Web API key (Settings › Achievements; the key is picked up
+from the clipboard when you copy it on the website). Each game is matched to its achievement set: cartridge systems
+by the official RetroAchievements hash of the file, disc systems by title. An Achievements tab then shows your
+profile, progress for every game and your recent unlocks. Details has each game's full list. Coming back from a
+game with new unlocks shows a trophy card. Achievements themselves unlock in the emulator, so sign in there too.
+
+**Profile** (Select): total play time, games played and completed, a 26-week activity grid, time per system,
+most played games and recent badges. It works without an account. Mark any game as completed from its Options.
+
 **Games without box art** get a case of their own: the system's colour band and logo, the year and the title.
 
 ## Where things come from
@@ -98,6 +108,7 @@ It appears in Settings › Sound style; any sound you leave out uses Soft. `soun
 | Game info | libretro-database | nothing |
 | Port identity and art | Recompa's public catalog (`recompa.app/index.json`, cached, refreshed every 12 h) | nothing |
 | Extra art for PC/Android games | SteamGridDB | optional API key |
+| Achievements, profile, badges | RetroAchievements Web API (`api-docs.retroachievements.org`) | free account + Web API key |
 | Console logos | Wikimedia Commons, rendered from `tools/logos/*.svg` by `tools/render_logos.py` into `assets/ui/logos/` | nothing |
 
 Rebuild the TheGamesDB index with `python tools/build_art_index.py <database-latest.json>`.
@@ -138,6 +149,7 @@ app/src/main/kotlin/app/alcove/
   RecompaCatalog.kt  port identification (slim cache)
   ImageResizer.kt    on-demand resized images
   GameDb.kt          SQLite: games, info, media, play stats, overrides
+  RetroAchievements.kt  sign-in, ROM hashing and matching, progress, per-game achievements (cached)
 app/src/main/assets/ui/   index.html, style.css, app.js, platforms.json, emulators.json, fonts/, logos/
 tools/build_art_index.py  builds the TheGamesDB index
 ```
@@ -146,7 +158,7 @@ tools/build_art_index.py  builds the TheGamesDB index
 
 Artwork from libretro-thumbnails, TheGamesDB, SteamGridDB and IGDB; game information from libretro-database
 and ScreenScraper; ports identified with Recompa's catalog; console logos from Wikimedia Commons;
-the Inter typeface by Rasmus Andersson (SIL Open Font License 1.1, `assets/ui/fonts/OFL.txt`).
+achievements and badges from RetroAchievements; the Inter typeface by Rasmus Andersson (SIL Open Font License 1.1, `assets/ui/fonts/OFL.txt`).
 
 Game, console and company names and logos belong to their owners. Alcove isn't affiliated with or
 endorsed by any of them, and it doesn't include or download games or BIOS files.

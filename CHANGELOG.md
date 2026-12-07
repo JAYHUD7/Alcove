@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+- **RetroAchievements, built in:** sign in with your username and Web API key (Settings › Achievements). Every game is
+  matched to its achievement set, using the official file hash for cartridge systems and the title for disc systems.
+  Details shows your progress and an Achievements screen with every badge. Coming back from a game with new unlocks
+  brings up a trophy card.
+- **Achievements tab:** once you're signed in, an Achievements tab appears between Systems and Apps. It shows your
+  RetroAchievements profile, a card with progress for every game that has achievements, and your recent unlocks.
+  X opens the account options.
+- **Profile** (Select, or the picture top right): total play time, games played, games completed, achievements, a
+  26-week activity grid, play time by system, your most played games and your recent badges. It works without an
+  account too.
+- **Mark as completed** in a game's Options. Beaten or mastered sets on RetroAchievements count automatically.
+
 ## 1.0.0
 
 The first release.

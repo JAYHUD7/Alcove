@@ -57,6 +57,8 @@
     disc: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/>',
     trash: '<path d="M4.5 7h15M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6.5 7l.9 11.6A2 2 0 0 0 9.4 20.5h5.2a2 2 0 0 0 2-1.9L17.5 7M10 11v5.5M14 11v5.5"/>',
     close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+    trophy: '<path d="M8 4h8v5.5a4 4 0 0 1-8 0z"/><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 3.6M16 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13.5V17M8.5 20.5h7l-.7-3.5H9.2z"/>',
+    user: '<circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>',
     grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
   };
   const ic = (name, cls = 'ic') => h('i', { class: cls, html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>` });
@@ -409,6 +411,7 @@
   function launch(it, ref, instant) {
     if (!it) return;
     if (it.kind === 'rom' && !ref && !resolveRef(it)) return noEmulator(it);
+    RA.played = it;
     // apps open straight away: no launch screen, no delay
     const start = () => { const err = call('launch', it.id, ref || ''); if (err) { document.body.classList.remove('launching'); const L2 = $('#launch'); L2.className = ''; put(L2); if (err === 'NO_EMULATOR') noEmulator(it); else { Sound.play('error'); toast(err, 3000); } } };
     // apps, or animation off: straight in
@@ -536,6 +539,7 @@
     if (m.genre) parts.push(m.genre.split(/[;,/]/)[0].trim());
     if (it.stats.last && !brief) parts.push(`Played ${ago(it.stats.last)}`);
     if (it.stats.seconds >= 60 && !brief) parts.push(`${dur(it.stats.seconds)} in total`);
+    if (!brief) { const p = RA.prog(it), aw = RA.award(it); if (aw) parts.push(h('span.aw', null, ic('trophy'), aw)); else if (p && p.n) parts.push(`${p.n} of ${p.max} achievements`); }
     const out = []; parts.forEach((p, k) => { if (k) out.push(' · '); out.push(p); });
     return h('div.meta', null, out);
   }
@@ -1037,13 +1041,15 @@
   }
 
   // ------------------------------------------------------------------ navigation (tabs + stack)
-  const TABS = ['Home', 'Systems', 'Apps', 'Search'];
+  // Achievements gets its own tab once you're signed in to RetroAchievements.
+  const tabList = () => [['Home', 'collection'], ['Systems', 'systems'], ...(RA.on ? [['Achievements', 'achievements']] : []), ['Apps', 'apps'], ['Search', 'search']];
   const Nav = (() => {
     let tab = 0, stack = [], view = null;
     function make(p) {
       if (p.kind === 'systems') return SystemsPage();
       if (p.kind === 'search') return SearchPage();
       if (p.kind === 'apps') return AppsPage();
+      if (p.kind === 'achievements') return AchHub.page();
       const c = collection(p.key || 'all');
       return ({ covers: Covers, library: Library, calm: Calm, index: Index }[S.settings.layout] || Spotlight)(c);
     }
@@ -1062,8 +1068,8 @@
     let tabsBuilt = false, tabPos = null;
     function renderTop() {
       const p = stack[stack.length - 1], T = $('#tabs');
-      if (stack.length > 1) { tabsBuilt = false; put(T, h('span.crumb', { 'data-k': 'b' }, h('kbd', { text: S.settings.swapAB ? 'A' : 'B' }), h('i', { text: TABS[tab] }), p.title)); return; }
-      if (!tabsBuilt) { put(T, [h('i.ind'), ...TABS.map((t, k) => h('span', { text: t, onclick: () => setTab(k) }))]); tabsBuilt = true; tabPos = null; }
+      if (stack.length > 1) { tabsBuilt = false; put(T, h('span.crumb', { 'data-k': 'b' }, h('kbd', { text: S.settings.swapAB ? 'A' : 'B' }), h('i', { text: tabList()[tab][0] }), p.title)); return; }
+      if (!tabsBuilt) { put(T, [h('i.ind'), ...tabList().map(([t], k) => h('span', { text: t, onclick: () => setTab(k) }))]); tabsBuilt = true; tabPos = null; }
       T.querySelectorAll('span').forEach((e, k) => e.classList.toggle('on', k === tab));
       placeInd();
     }
@@ -1075,13 +1081,19 @@
     }
     addEventListener('resize', () => { tabPos = null; if (tabsBuilt) placeInd(); });
     if (document.fonts) document.fonts.ready.then(() => { tabPos = null; if (tabsBuilt) placeInd(); });   // widths change once Inter loads
-    const root = k => ({ kind: ['collection', 'systems', 'apps', 'search'][k], key: 'all' });
-    function setTab(k) { tab = (k + TABS.length) % TABS.length; stack = [root(tab)]; render(); if (S.settings.haptics) call('haptic', 'tick'); Sound.play('tab'); }
+    const root = k => ({ kind: tabList()[k][1], key: 'all' });
+    function setTab(k) { const n = tabList().length; tab = (k + n) % n; stack = [root(tab)]; render(); if (S.settings.haptics) call('haptic', 'tick'); Sound.play('tab'); }
     return {
       get view() { return view; }, get depth() { return stack.length; }, tab: () => tab, setTab,
       push(p) { stack.push(p); render(); haptic('click'); },
       back() { if (stack.length < 2) return false; stack.pop(); render(); Sound.play('back'); return true; },
       home() { tab = 0; stack = [root(0)]; render(); },
+      /** Go to a tab by what it shows ('achievements', 'search'…), closing menus on the way. */
+      show(kind) { while (Overlays.length) popOverlay(true); const k = tabList().findIndex(t => t[1] === kind); if (k >= 0) setTab(k); },
+      kind: () => (stack[0] || {}).kind,
+      /** The tab bar changed (signed in or out): keep you on the same page if it's still there. */
+      tabsChanged() { const kind = (stack[0] || {}).kind, k = tabList().findIndex(t => t[1] === kind); tabsBuilt = false; tabPos = null;
+        if (k < 0) { tab = 0; stack = [root(0)]; render(true); } else { tab = k; renderTop(); } },
       refresh: render,
       remeasure() { tabPos = null; tabsBuilt = false; },
     };
@@ -1161,6 +1173,7 @@
       { icon: 'image', label: 'Change cover', run: () => call('pickImage', it.id, 'boxart') },
       { icon: 'pencil', label: 'Rename', run: () => Text.ask('Rename', it.title, v => { if (v == null || !v.trim()) return; call('setOverride', it.id, 'title', v.trim()); reload(); }) },
       { icon: 'refresh', label: 'Find artwork again', run: () => { call('scrape', JSON.stringify([it.id]), JSON.stringify(S.settings.scrapeKinds), true); toast('Getting artwork…'); } },
+      it.isGame ? { icon: 'trophy', label: it.stats.completed ? 'Not completed' : 'Mark as completed', desc: it.stats.completed ? 'Takes it off your completed list' : 'Counts on your profile', run: () => { it.stats.completed = !it.stats.completed; call('setFlag', it.id, 'completed', it.stats.completed); toast(it.stats.completed ? `${it.title} is completed. Nice.` : 'Not completed'); Nav.refresh(true); } } : null,
       it.stats.last ? { icon: 'clock', label: 'Remove from Continue playing', run: () => { call('clearHistory', it.id); it.stats.last = 0; Nav.refresh(); } } : null,
       it.kind === 'app' ? { icon: 'appInfo', label: 'App info', desc: 'Storage, permissions, notifications', run: () => call('openAppInfo', it.id) } : null,
       it.kind === 'app' ? { icon: 'trash', label: 'Uninstall', danger: true, run: () => call('uninstall', it.id) } : null,
@@ -1211,9 +1224,13 @@
       if (st.last) facts.push(['Last played', ago(st.last)]);
       facts.push(it.kind === 'rom' ? ['Opens in', emuName(resolveRef(it))] : ['Runs as', it.platform === 'android' || it.platform === 'apps' ? 'Android app' : 'Native port']);
       facts.push(['System', P(it.platform).name]);
+      const rp = RA.prog(it), aw = RA.award(it) || (st.completed ? 'Completed' : null);
+      if (rp) facts.splice(Math.min(4, facts.length), 0, ['Achievements', aw && rp.n === rp.max ? `${aw} · ${rp.max}` : `${rp.n} of ${rp.max}`]);
+      else if (aw) facts.splice(Math.min(4, facts.length), 0, ['Status', aw]);
       let b = 0;
       const favTxt = () => (it.stats.favorite ? '★  Favorite' : '☆  Favorite');
-      const btns = [h('span.btn.primary', null, playLabel(it)), h('span.btn', null, favTxt()), h('span.btn', null, 'Options')];
+      const btns = [h('span.btn.primary', null, playLabel(it)), h('span.btn', null, favTxt()), rp ? h('span.btn', null, ic('trophy'), 'Achievements') : null, h('span.btn', null, 'Options')].filter(Boolean);
+      const ACT = ['play', 'fav', ...(rp ? ['ach'] : []), 'opts'];
       const paintB = () => btns.forEach((x, k) => x.classList.toggle('f', k === b));
       const art = wideArt(it);
       const shots = [...new Set([it.media.snap, it.media.title, it.media.fanart2, it.media.fanart3, it.media.fanart].filter(u => u && u !== art))].slice(0, 3);
@@ -1225,24 +1242,494 @@
             shots.length ? h('div.shots', null, shots.map((u, k) => h('div.shot', { style: { '--k': k } }, h('img', { src: sized(u, 520), alt: '', decoding: 'async', onerror: e => e.target.parentNode.remove() })))) : null))));
       paintB();
       const act = () => {
-        if (b === 0) { popOverlay(true); launch(it); }
-        else if (b === 1) { call('setFlag', it.id, 'favorite', !it.stats.favorite); it.stats.favorite = !it.stats.favorite; btns[1].textContent = favTxt(); haptic('click'); }
+        const w = ACT[b];
+        if (w === 'play') { popOverlay(true); launch(it); }
+        else if (w === 'fav') { call('setFlag', it.id, 'favorite', !it.stats.favorite); it.stats.favorite = !it.stats.favorite; btns[1].textContent = favTxt(); haptic('click'); }
+        else if (w === 'ach') { haptic('click'); Achievements.open(it); }
         else { popOverlay(true); options(it); }
       };
       btns.forEach((x, k) => { x.onclick = () => { b = k; paintB(); act(); }; });
       pushOverlay({ el, hints: [['a', 'Select'], ['b', 'Back']], onClose: () => Nav.refresh(true), input(k) {
-        if (k === 'left' || k === 'right') { b = clamp(b + (k === 'right' ? 1 : -1), 0, 2); paintB(); haptic(); }
+        if (k === 'left' || k === 'right') { b = clamp(b + (k === 'right' ? 1 : -1), 0, btns.length - 1); paintB(); haptic(); }
         else if (k === 'a') act(); else if (k === 'b' || k === 'r3') popOverlay(); else if (k === 'x') { popOverlay(); options(it); }
       } });
     },
   };
 
+  // ------------------------------------------------------------------ RetroAchievements
+  // Achievements unlock inside the emulator (signed in to the same account). Alcove shows your profile, matches every
+  // game to its RetroAchievements set (the official file hash for cartridges, the title for discs), shows progress and
+  // badges per game, and a card when you come back from a game having earned some.
+  const AWARD = { mastered: 'Mastered', completed: 'Completed', 'beaten-hardcore': 'Beaten', 'beaten-softcore': 'Beaten' };
+  const raDate = d => (d ? Date.parse(String(d).replace(' ', 'T') + (/[zZ+]|-\d\d:\d\d$/.test(d) ? '' : 'Z')) : 0);
+  const RA = (() => {
+    let st = { signedIn: false, matches: {}, sets: {}, progress: {} }, n = 0;
+    const reqs = {};
+    const R = {
+      summary: null, played: null,
+      get on() { return !!st.signedIn; }, get user() { return st.user || ''; },
+      load(sync, force) {
+        const was = !!st.signedIn;
+        st = parse(call('getRAState', !!sync, !!force), null) || st;
+        if (was !== !!st.signedIn && Nav.depth) Nav.tabsChanged();
+        R.summary = R.on ? parse(call('getRetroAchievements', !!force), R.summary) : null;
+      },
+      gid: it => (R.on && it && it.kind === 'rom' && st.matches[it.id]) || 0,
+      /** {n, hc, max, award} for a game in your library with an achievement set, else null. */
+      prog(it) {
+        const g = R.gid(it); if (!g) return null;
+        const p = st.progress[g] || {}, s = st.sets[g] || {};
+        return { n: p.n || 0, hc: p.hc || 0, max: p.max || s.max || 0, award: p.award || null, points: s.points || 0 };
+      },
+      award: it => { const p = R.prog(it); return p && AWARD[p.award] || null; },
+      all: () => st.progress,
+      earnedTotal: () => Object.values(st.progress).reduce((a, p) => a + (p.n || 0), 0),
+      awards: () => Object.values(st.progress).filter(p => AWARD[p.award]),
+      game(g, force, cb) { const id = 'a' + (++n); reqs[id] = cb; const c = parse(call('getRAGame', id, g, !!force), null); if (c) cb(c, true); },
+      signIn() { SignIn.open(); },
+      /** Checks the account → cb({ok, error?, user?, avatar?, points?}). */
+      check(u, k, cb) {
+        const id = 's' + (++n);
+        reqs[id] = r => { if (r && r.ok) { R.load(true, true); renderStatus(); Settings.repaint(); Profile.repaint(); } cb(r || { ok: false }); };
+        call('raSignIn', id, u, k);
+      },
+      signOut() { call('raSignOut'); st = { ...st, signedIn: false, user: null, progress: {} }; R.summary = null; Nav.tabsChanged(); toast('Signed out of RetroAchievements'); renderStatus(); Settings.repaint(); Profile.repaint(); },
+      /** Back from a game: fetch that game's unlocks; anything new gets a card. */
+      afterPlay() {
+        const it = R.played; R.played = null;
+        if (!R.on) return;
+        call('getRAState', true, true);   // progress everywhere → odinOnRAState
+        const g = R.gid(it); if (!g) return;
+        const before = (st.progress[g] || {}).n || 0;
+        R.game(g, true, gm => {
+          const got = gm.achievements.filter(a => a.earned).sort((a, b) => raDate(b.earned) - raDate(a.earned));
+          st.progress[g] = { ...(st.progress[g] || {}), n: gm.n, hc: gm.hc, max: gm.max, award: gm.award };
+          const fresh = got.slice(0, Math.max(0, got.length - before));
+          if (fresh.length) setTimeout(() => Reward.show(it, gm, fresh), document.body.classList.contains('launching') ? 1300 : 300);
+        });
+      },
+    };
+    window.odinOnRAState = s => {
+      if (!s) return; const was = R.on; st = s; if (was !== R.on) Nav.tabsChanged(); Profile.repaint();
+      if (!top() && performance.now() - lastInput > 1200) Nav.refresh(true);
+    };
+    window.odinOnRAGame = (id, g) => { const cb = reqs[id]; delete reqs[id]; if (cb && g) cb(g, false); };
+    window.odinOnRASignIn = (id, r) => { const cb = reqs[id]; delete reqs[id]; cb && cb(r); };
+    window.odinOnRA = s => { if (!R.on) return; R.summary = s; renderStatus(); Profile.repaint(); if (Nav.kind() === 'achievements' && !top()) Nav.refresh(true); };
+    return R;
+  })();
+
+  /** The card that slides in when you come back with new achievements: the newest badge, its name, how many. */
+  const Reward = {
+    show(it, gm, fresh) {
+      const a = fresh[0], pts = fresh.reduce((s, x) => s + (x.points || 0), 0);
+      const done = AWARD[gm.award] && fresh.length && gm.n === gm.max;
+      const el = h('div.rw', null, h('img.rw-b', { src: a.badge, alt: '' }),
+        h('div.rw-t', null, h('small', { text: done ? `${AWARD[gm.award]} · ${gm.title}` : fresh.length > 1 ? `${fresh.length} achievements unlocked` : 'Achievement unlocked' }),
+          h('b', { text: a.title }), h('span', { text: `${it.title} · +${pts} points · ${gm.n} of ${gm.max}` })));
+      document.body.append(el);
+      Sound.play('select');
+      requestAnimationFrame(() => el.classList.add('on'));
+      el.onclick = () => { el.remove(); Achievements.open(it); };
+      setTimeout(() => { el.classList.remove('on'); setTimeout(() => el.remove(), 500); }, 5200);
+    },
+  };
+
+  /** One game's achievements: progress on the left, every achievement on the right (locked ones dimmed). */
+  const Achievements = {
+    open(it, gidOverride) {
+      const g = gidOverride || RA.gid(it); if (!g) return;
+      let i = 0, data = null;
+      const ul = h('ul.list.ac-list'), scroll = h('div.list-scroll', null, ul);
+      const side = h('aside.ac-side');
+      const el = h('div.ov', null, closeBtn(), h('div.ac', null, !it.away && wideArt(it) ? h('div.ac-art', { style: { backgroundImage: cssUrl(sized(wideArt(it), 1280)) } }) : null, h('i.ac-sh'),
+        h('div.ac-in', null, side, h('section', null, h('h3', { text: 'Achievements' }), scroll))));
+      const pct = (a, b) => (b ? Math.round(a * 100 / b) : 0);
+      function paintSide() {
+        const p = data || (it.away ? null : RA.prog(it)) || { n: 0, max: 0 };
+        const earnedPts = data ? data.achievements.filter(a => a.earned).reduce((s, a) => s + a.points, 0) : 0;
+        const allPts = data ? data.achievements.reduce((s, a) => s + a.points, 0) : 0;
+        put(side, h('div.ac-box', { class: it.away ? 'icon' : '' }, it.away ? h('img', { src: it.media.boxart, alt: '' }) : cover(it, true)),
+          h('b.ac-title', { text: it.title }), h('small', { text: it.away ? `${it.raConsole} · Not on this device` : P(it.platform).name }),
+          h('div.ac-num', null, h('b', { text: String(p.n) }), h('span', { text: ` of ${p.max}` })),
+          h('i.bar', null, h('i', { style: { width: pct(p.n, p.max) + '%' } })),
+          h('p', { text: [allPts ? `${earnedPts} of ${allPts} points` : '', p.hc && p.hc === p.n ? 'Hardcore' : ''].filter(Boolean).join(' · ') }),
+          AWARD[p.award] ? h('span.chip.gold', null, ic('trophy'), AWARD[p.award]) : null,
+          h('p.ac-note', { text: 'Achievements unlock while you play, in an emulator signed in to RetroAchievements.' }));
+      }
+      function paint() {
+        if (!data) { put(ul, h('li.ac-load', null, h('div.lb', null, h('b', { text: 'Loading achievements…' })))); return; }
+        if (!data.achievements.length) { put(ul, h('li.ac-load', null, h('div.lb', null, h('b', { text: 'No achievements for this game yet' })))); return; }
+        put(ul, data.achievements.map((a, k) => h('li', { class: [a.earned ? 'got' : 'lock', k === i ? 'f' : ''].join(' '), onclick: () => { i = k; mark(); } },
+          h('img.badge', { src: a.earned ? a.badge : a.badge.replace(/\.png$/, '_lock.png'), alt: '', loading: 'lazy' }),
+          h('div.lb', null, h('b', { text: a.title }), h('small', { text: a.desc })),
+          h('div.ac-pt', null, h('b', { text: `${a.points}` }), h('small', { text: a.earned ? ago(raDate(a.earned)) : a.rarity != null ? `${a.rarity < 1 ? a.rarity.toFixed(1) : Math.round(a.rarity)}% have it` : '' })))));
+        scrollTo(ul, scroll, i);
+      }
+      const mark = () => { [...ul.children].forEach((li, k) => li.classList.toggle('f', k === i)); scrollTo(ul, scroll, i); };
+      paintSide(); paint();
+      RA.game(g, false, gm => { data = gm; paintSide(); paint(); });
+      pushOverlay({ el, hints: [['b', 'Back']], step: ax => (ax === 'y' ? (ul.children[0] || {}).offsetHeight || 60 : 0), input(b) {
+        if ((b === 'up' || b === 'down') && data && data.achievements.length) { const k = clamp(i + (b === 'down' ? 1 : -1), 0, data.achievements.length - 1); if (k !== i) { i = k; mark(); haptic(); } }
+        else if (b === 'b' || b === 'a') popOverlay();
+      } });
+    },
+  };
+
+
+  /** Points as people expect to read them: hardcore points, or softcore ones if that's all you have. */
+  const raPoints = sm => !sm ? '' : sm.points ? `${sm.points.toLocaleString()} points` : sm.softcore ? `${sm.softcore.toLocaleString()} softcore points` : '0 points';
+
+  /** Achievements tab (shown once you're signed in): who you are on RetroAchievements, every game with a set (the
+   *  ones you've started first), and your latest unlocks. X: account options. */
+  const AchHub = (() => {
+    let fi = 0;   // kept across redraws; -1 = the Options button
+    function entries() {
+      const lib = S.items.filter(i => RA.gid(i) && !portHidden(i) && !i.stats.hidden);
+      const seen = new Set(lib.map(i => RA.gid(i)));
+      const prog = RA.all();
+      // games you've earned in that aren't on this device
+      const away = Object.entries(prog).filter(([g]) => !seen.has(+g)).map(([g, p]) => ({ id: 'ra' + g, raGid: +g, kind: 'rom', platform: '', raConsole: p.console, title: p.title, media: p.icon ? { boxart: p.icon } : {}, meta: {}, stats: {}, away: true }));
+      const pr = it => (it.away ? { n: prog[it.raGid].n || 0, max: prog[it.raGid].max || 0, award: prog[it.raGid].award } : RA.prog(it));
+      const all = [...lib, ...away].map(it => ({ it, p: pr(it) }));
+      const rank = x => [x.p.n > 0 ? 1 : 0, x.it.away ? 0 : 1, x.it.stats.last || 0];
+      return all.sort((a, b) => { const A = rank(a), B = rank(b); return B[0] - A[0] || B[1] - A[1] || B[2] - A[2] || a.it.title.localeCompare(b.it.title); });
+    }
+    function page() {
+      const COLS = 2;
+      const opts = h('span.btn.ah-opts', { onclick: () => { fi = -1; mark(); Profile.account(); } }, h('kbd', { text: 'X' }), 'Options');
+      const grid = h('div.ah-grid'), clip = h('div.ah-clip', null, grid), hd = h('header.ah-hd'), side = h('ul.list.ah-recent');
+      const count = h('small.ah-count');
+      const el = h('div.page.ah', null, h('i.ah-glow'), hd,
+        h('div.ah-body', null, h('section.ah-games', null, h('div.ah-h', null, h('h4', { text: 'Your games' }), count, opts), clip),
+          h('aside', null, h('div.ah-h', null, h('h4', { text: 'Recent unlocks' })), side)));
+      const sm = RA.summary || {}, list = entries();
+      const earned = RA.earnedTotal(), started = list.filter(x => x.p.n > 0).length, done = list.filter(x => AWARD[x.p.award]).length;
+      const stat = (v, l) => h('div.ah-st', null, h('b', { text: v }), h('small', { text: l }));
+      put(hd, sm.avatar ? h('img.av', { src: sm.avatar, alt: '' }) : h('i.av', null, ic('user')),
+        h('div.ah-who', null,
+          h('h2', { text: sm.user || RA.user }),
+          sm.motto ? h('p.ah-motto', { text: `“${sm.motto}”` }) : null,
+          h('p.ah-sub', null, sm.presence ? h('span.ah-live', null, h('i'), sm.presence) : null, sm.since ? `Member since ${new Date(raDate(sm.since)).toLocaleDateString([], { month: 'long', year: 'numeric' })}` : null)),
+        h('div.ah-stats', null,
+          stat(sm.points ? sm.points.toLocaleString() : (sm.softcore || 0).toLocaleString(), sm.points ? 'Points' : 'Softcore points'),
+          stat(earned.toLocaleString(), 'Unlocked'),
+          stat(String(started), started === 1 ? 'Game started' : 'Games started'),
+          stat(String(done), 'Beaten')));
+      count.textContent = list.length ? `${list.length} with achievements` : '';
+      put(grid, list.length ? list.map(({ it, p }, k) => {
+        const pct = p.max ? Math.floor(p.n * 100 / p.max) : 0, aw = AWARD[p.award];
+        return h('div.ah-card', { class: [it.away ? 'away' : '', aw ? 'won' : ''].join(' '), onclick: () => { if (fi === k) openGame(k); else { fi = k; mark(); haptic(); } } },
+          h('div.ah-cv', null, it.away ? h('img', { src: it.media.boxart, alt: '' }) : cover(it)),
+          h('div.ah-tx', null,
+            h('b', { text: it.title }),
+            h('small', { text: it.away ? `${it.raConsole} · Not on this device` : P(it.platform).name }),
+            h('div.ah-pr', null, h('i.bar', null, h('i', { style: { width: Math.max(p.n ? 2 : 0, pct) + '%' } })),
+              h('div.ah-nums', null, h('span', { text: `${p.n} of ${p.max}` }), aw ? h('span.chip.gold', null, ic('trophy'), aw) : h('span.ah-pct', { text: `${pct}%` })))));
+      }) : h('p.pf-empty', { text: 'Matching your games… Games with achievements show up here.' }));
+      const badges = (sm.badges || []).slice(0, 8);
+      put(side, badges.length ? badges.map(b => h('li', null, h('img.badge', { src: b.badge, alt: '' }),
+        h('div.lb', null, h('b', { text: b.title }), h('small', { text: `${b.game} · ${ago(raDate(b.date))}` })), h('span.pts', { text: `+${b.points}` })))
+        : h('li.ah-none', null, h('div.lb', null, h('b', { text: 'Nothing yet' }), h('small', { text: 'Your next unlock shows up here' }))));
+      fi = list.length ? clamp(fi, -1, list.length - 1) : -1;
+      function mark() {
+        opts.classList.toggle('f', fi === -1);
+        [...grid.children].forEach((c, k) => c.classList.toggle('f', k === fi));
+        const sel = list[fi]; Bg.set(sel && !sel.it.away ? sel.it : null);   // the highlighted game's art, softly, like Home
+        const c = grid.children[Math.max(0, fi)]; if (!c || !c.classList.contains('ah-card')) return;
+        const H = clip.clientHeight, y = fi < 0 ? 0 : c.offsetTop, max = Math.max(0, grid.scrollHeight - H);
+        grid.style.transform = `translateY(${-clamp(y - H * .3, 0, max)}px)`;
+      }
+      function openGame(k) { const x = list[k]; if (!x) return; haptic('click'); Achievements.open(x.it, x.it.away ? x.it.raGid : 0); }
+      requestAnimationFrame(mark);
+      return {
+        el, item: () => null, hints: [['a', 'Open'], ['x', 'Options']],
+        step: ax => (ax === 'y' ? ((grid.children[0] || {}).offsetHeight || 100) : 0),
+        input(b) {
+          const n = list.length;
+          if (b === 'x') { Profile.account(); return true; }
+          if (fi === -1) {
+            if (b === 'down' && n) { fi = 0; mark(); haptic(); return true; }
+            if (b === 'a') { Profile.account(); return true; }
+            return b === 'left' || b === 'right' || b === 'up';
+          }
+          let k = fi;
+          if (b === 'up' && fi < COLS) { fi = -1; mark(); haptic(); return true; }
+          if (b === 'left') k = fi % COLS ? fi - 1 : fi; else if (b === 'right') k = fi % COLS < COLS - 1 && fi + 1 < n ? fi + 1 : fi;
+          else if (b === 'up') k = fi - COLS; else if (b === 'down') k = fi + COLS < n ? fi + COLS : (Math.floor(fi / COLS) < Math.floor((n - 1) / COLS) ? n - 1 : fi);
+          else if (b === 'a') { openGame(fi); return true; }
+          else return false;
+          if (k !== fi) { fi = k; mark(); haptic(); }
+          return true;
+        },
+      };
+    }
+    return { page };
+  })();
+
+  /** Profile (Select, or the picture top right): your play time, what you've finished, and RetroAchievements. */
+  const Profile = (() => {
+    let cur = null;
+    const isDone = it => !!it.stats.completed || !!RA.award(it);
+    const games = () => S.items.filter(i => i.isGame && !portHidden(i));
+    function avatar(big) {
+      const s = RA.summary;
+      if (s && s.avatar) return h('img.av', { src: s.avatar, alt: '', onerror: e => e.target.replaceWith(h('i.av', null, ic('user'))) });
+      return h('i.av', { class: big ? 'big' : '' }, ic('user'));
+    }
+    function open() {
+      if (cur) return;
+      if (RA.on) { call('getRetroAchievements', false); call('getRAState', true, false); }
+      const inner = h('div.pf-in'), scroll = h('div.pf-scroll', null, inner);
+      const el = h('div.ov', null, h('div.pf', null, scroll), closeBtn());
+      let focus = [], fi = 0;
+      function build() {
+        const all = games(), ps = parse(call('getPlayStats'), null) || { days: [], sessions: 0, longest: 0 };
+        const total = all.reduce((a, i) => a + (i.stats.seconds || 0), 0);
+        const played = all.filter(i => (i.stats.seconds || 0) >= 60);
+        const done = all.filter(isDone).sort((a, b) => (b.stats.last || 0) - (a.stats.last || 0));
+        const most = played.slice().sort((a, b) => b.stats.seconds - a.stats.seconds).slice(0, 5);
+        const days = ps.days || [], week = days.slice(-7).reduce((a, b) => a + b, 0);
+        const s = RA.summary;
+        focus = [];
+        const F = (node, run, col = 0) => { focus.push({ node, run, col }); return node; };
+
+        const hd = h('header.pf-hd', null, avatar(true),
+          h('div', null,
+            h('h2', { text: RA.on ? (s && s.user) || RA.user : 'You' }),
+            h('p', { text: RA.on ? [raPoints(s) || null, s && s.rank ? `Rank #${s.rank.toLocaleString()}` : null, s && s.since ? `Member since ${s.since.slice(0, 4)}` : null].filter(Boolean).join(' · ') || 'RetroAchievements'
+              : 'Sign in to RetroAchievements to see your achievements here' })),
+          F(h('span.btn', { class: RA.on ? '' : 'primary' }, ic('trophy'), RA.on ? 'Achievements' : 'Sign in'), () => (RA.on ? Nav.show('achievements') : RA.signIn())));
+
+        const tile = (v, l) => h('div.pf-tile', null, h('b', { text: v }), h('small', { text: l }));
+        const tiles = h('div.pf-tiles', null,
+          tile(total ? dur(total) : '0 min', 'Play time'),
+          tile(String(played.length), played.length === 1 ? 'Game played' : 'Games played'),
+          tile(String(done.length), 'Completed'),
+          RA.on ? tile(RA.earnedTotal().toLocaleString(), 'Achievements') : tile(ps.longest ? dur(ps.longest) : '—', 'Longest session'));
+
+        // the last 26 weeks, one square a day, brighter the longer you played
+        const lv = sec => (sec <= 0 ? 0 : sec < 1800 ? 1 : sec < 3600 ? 2 : sec < 7200 ? 3 : 4);
+        const pad = (new Date().getDay() + 6) % 7;   // today's weekday, Monday first: the grid ends on today
+        const cells = [];
+        const n = days.length;
+        const start = ((n - 1 - pad) % 7 + 7) % 7;   // cells before the first Monday column
+        for (let k = start; k < n; k++) cells.push(h('i', { class: 'l' + lv(days[k]) }));
+        const heat = h('section.pf-act', null,
+          h('div.pf-h', null, h('h4', { text: 'Activity' }), h('small', { text: [week ? `${dur(week)} this week` : 'Nothing this week yet', ps.sessions ? `${ps.sessions} ${ps.sessions === 1 ? 'session' : 'sessions'}` : null, ps.longest ? `longest ${dur(ps.longest)}` : null].filter(Boolean).join(' · ') })),
+          h('div.pf-heat', null, cells));
+
+        const gameRow = (it, col) => {
+          const p = RA.prog(it), aw = RA.award(it) || (it.stats.completed ? 'Completed' : null);
+          return F(h('li', null, h('div.mini', null, cover(it)),
+            h('div.lb', null, h('b', { text: it.title }), h('small', { text: [dur(it.stats.seconds), P(it.platform).short || P(it.platform).name].filter(Boolean).join(' · ') })),
+            aw ? h('span.chip.gold', null, ic('trophy'), aw) : p && p.max ? h('div.pf-p', null, h('small', { text: `${p.n}/${p.max}` }), h('i.bar', null, h('i', { style: { width: Math.round(p.n * 100 / p.max) + '%' } }))) : null),
+            () => (RA.gid(it) ? Achievements.open(it) : Details.open(it)), col);
+        };
+        const left = h('section', null, h('h4', { text: 'Most played' }),
+          most.length ? h('ul.list.pf-list', null, most.map(it => gameRow(it, 0))) : h('p.pf-empty', { text: 'Play something and it shows up here.' }),
+          done.length ? h('ul.list.pf-list', null, F(h('li', null, ic('trophy', 'lic'), h('div.lb', null, h('b', { text: 'Completed games' }), h('small', { text: `${done.length} finished` })), ic('chev', 'ic chev')), () => completed(done), 0)) : null);
+
+        let right;
+        if (RA.on) {
+          const badges = ((s && s.badges) || []).slice(0, 6);
+          right = h('section', null, h('h4', { text: 'Recent achievements' }),
+            badges.length ? h('ul.list.pf-list', null, badges.map(b => {
+              const it = S.items.find(i => RA.gid(i) && RA.gid(i) === b.gameId);
+              return F(h('li', null, h('img.badge', { src: b.badge, alt: '' }), h('div.lb', null, h('b', { text: b.title }), h('small', { text: `${b.game} · ${ago(raDate(b.date))}` })), h('span.pts', { text: `+${b.points}` })),
+                () => (it ? Achievements.open(it) : toast(b.desc || b.title, 3200)), 1);
+            })) : h('p.pf-empty', { text: s ? 'Earn an achievement and it shows up here.' : 'Loading…' }));
+        } else {
+          right = h('section', null, h('h4', { text: 'Achievements' }),
+            h('p.pf-empty', { text: 'Sign in with your RetroAchievements account to see progress and badges for each game, and a card when you earn one. Achievements unlock in your emulator, so sign in there too: RetroArch, PPSSPP, DuckStation and others.' }),
+            h('ul.list.pf-list', null, F(h('li', null, ic('trophy', 'lic'), h('div.lb', null, h('b', { text: 'Sign in' }), h('small', { text: 'Username and Web API key' })), ic('chev', 'ic chev')), () => RA.signIn(), 1)));
+        }
+        // play time per system, longest first
+        const bySys = {}; played.forEach(i => { bySys[i.platform] = (bySys[i.platform] || 0) + i.stats.seconds; });
+        const sysTop = Object.entries(bySys).sort((x, y) => y[1] - x[1]).slice(0, 4), sysMax = sysTop.length ? sysTop[0][1] : 1;
+        const sysEl = h('section.pf-sys', null, h('div.pf-h', null, h('h4', { text: 'By system' })),
+          sysTop.length ? sysTop.map(([pid, sec]) => h('div.pf-sr', null, h('span', { text: P(pid).name }), h('small', { text: dur(sec) }),
+            h('i.bar', null, h('i', { style: { width: Math.max(3, Math.round(sec * 100 / sysMax)) + '%' } })))) : h('p.pf-empty', { text: 'Nothing played yet.' }));
+        put(inner, hd, tiles, h('div.pf-mid', null, heat, sysEl), h('div.pf-cols', null, left, right));
+        fi = clamp(fi, 0, focus.length - 1); mark();
+      }
+      function mark() {
+        focus.forEach((f, k) => f.node.classList.toggle('f', k === fi));
+        const f = focus[fi]; if (!f) return;
+        const H = scroll.clientHeight, y = f.node.getBoundingClientRect().top - inner.getBoundingClientRect().top;
+        const max = Math.max(0, inner.offsetHeight - H);
+        inner.style.transform = `translateY(${-clamp(y - H * .45, 0, max)}px)`;
+      }
+      function move(d) {
+        const f = focus[fi]; if (!f) return;
+        let k = -1;
+        if (fi === 0) { if (d === 'down') { k = focus.findIndex((x, j) => j > 0 && x.col === 0); if (k < 0) k = 1; } }
+        else if (d === 'up' || d === 'down') {
+          const step = d === 'down' ? 1 : -1;
+          for (let j = fi + step; j > 0 && j < focus.length; j += step) if (focus[j].col === f.col) { k = j; break; }
+          if (k < 0 && d === 'up') k = 0;
+        } else {
+          const col = d === 'right' ? 1 : 0; if (fi === 0 || f.col === col) return;
+          const mine = focus.filter(x => x.col === f.col).indexOf(f), others = focus.map((x, j) => [x, j]).filter(([x, j]) => j > 0 && x.col === col);
+          if (others.length) k = others[Math.min(mine, others.length - 1)][1];
+        }
+        if (k >= 0 && k < focus.length && k !== fi) { fi = k; mark(); haptic(); }
+      }
+      cur = { el, hints: [['a', 'Select'], ['b', 'Close']], repaint: build, step: ax => (ax === 'y' ? 70 : 0),
+        onClose: () => { cur = null; }, onResume: () => build(),
+        input(b) {
+          if (/^(up|down|left|right)$/.test(b)) move(b);
+          else if (b === 'a') { const f = focus[fi]; if (f) { haptic('click'); f.run(); } }
+          else if (b === 'b' || b === 'select' || b === 'start') popOverlay();
+        } };
+      // tapping a row: focus it and act
+      el.addEventListener('click', e => { const k = focus.findIndex(f => f.node.contains(e.target)); if (k >= 0) { fi = k; mark(); haptic('click'); focus[k].run(); } });
+      build(); pushOverlay(cur); requestAnimationFrame(mark);
+    }
+    function completed(list) {
+      Sheet.open({ title: 'Completed', desc: 'Games you’ve beaten or mastered on RetroAchievements, or marked as completed.', items: list.map(it => ({
+        thumb: h('div.mini', null, cover(it)), label: it.title, desc: [RA.award(it) || 'Completed', P(it.platform).name].join(' · '), run: () => (RA.gid(it) ? Achievements.open(it) : Details.open(it)) })) });
+    }
+    function account() {
+      Sheet.open({ title: 'RetroAchievements', desc: `Signed in as ${RA.user}.`, items: [
+        { icon: 'refresh', label: 'Refresh', desc: 'Points, badges and progress', run: () => { RA.load(true, true); toast('Refreshing…'); } },
+        { icon: 'link', label: 'Open my profile', desc: 'retroachievements.org', run: () => call('openUrl', `https://retroachievements.org/user/${encodeURIComponent(RA.user)}`) },
+        { icon: 'scan', label: 'Match my games again', desc: 'Looks up every game’s achievement set again', run: () => { call('raRematch'); toast('Matching your games…'); } },
+        { icon: 'pad', label: 'How earning works', desc: 'Achievements unlock in your emulator', go: true, run: () => Sheet.open({ title: 'How earning works',
+          desc: 'Achievements unlock while you play, inside an emulator that’s signed in to the same RetroAchievements account. Sign in once in each one you use: RetroArch (Settings › Achievements), PPSSPP, DuckStation and others. Alcove then shows your progress here, and a card when you come back from a game with new ones.',
+          items: [{ icon: 'link', label: 'Supported emulators', desc: 'retroachievements.org', run: () => call('openUrl', 'https://docs.retroachievements.org/general/emulator-support-and-issues.html') }] }) },
+        { icon: 'close', label: 'Sign out', danger: true, run: () => RA.signOut() },
+      ] });
+    }
+    return { open, account, isDone, avatar, repaint() { if (cur) cur.repaint(); } };
+  })();
+
+
+  /** Sign in to RetroAchievements: one calm screen, two real fields (the on-screen keyboard, like Search), and the key
+   *  picked up from the clipboard when you come back from the website, so nobody types 32 characters on a handheld. */
+  const SignIn = (() => {
+    const KEY_URL = 'https://retroachievements.org/settings';
+    function open() {
+      let fi = RA.user ? 1 : 0, col = 0, busy = false, typing = null, connecting = 0;
+      const field = (label, attrs, extra) => {
+        const inp = h('input.si-in', { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
+        const box = h('label.si-f', null, h('small', { text: label }), h('div.si-box', null, inp, extra || null));
+        return { box, inp };
+      };
+      const paste = h('span.si-paste', null, ic('up'), 'Paste');
+      const user = field('Username', { type: 'text', value: RA.user || '', enterkeyhint: 'next', placeholder: 'Your RetroAchievements name' });
+      const key = field('Web API key', { type: 'password', enterkeyhint: 'go', placeholder: '32 letters and numbers' }, paste);
+      const go = h('span.btn.primary', null, h('span.si-spin'), h('b', { text: 'Sign in' }));
+      const site = h('span.btn', null, ic('link'), 'Get my key');
+      const msg = h('p.si-msg');
+      const note = h('p.si-note', { text: 'Open “Get my key”, sign in on the website, copy the Web API key under Keys and come back. Alcove fills it in for you.' });
+      const form = h('div.si-form', null, user.box, key.box, h('div.si-btns', null, go, site), msg, note);
+      const card = h('div.si-card', null,
+        h('div.si-mark', null, ic('trophy')),
+        h('h2', { text: 'RetroAchievements' }),
+        h('p.si-lead', { text: 'See your progress and badges for every game, and get a card when you earn one.' }),
+        form);
+      // on the right, a glimpse of what you get: the card that comes up when you earn one, and a game's progress
+      const art = h('div.si-art', null,
+        h('div.si-dm.rw-like', null, h('i.si-badge', null, ic('trophy')), h('div', null, h('small', { text: 'Achievement unlocked' }), h('b', { text: 'First steps' }), h('span', { text: '+10 points' }))),
+        h('div.si-dm.prog', null, h('div', null, h('b', { text: '7' }), h('span', { text: ' of 12' })), h('i.bar', null, h('i', { style: { width: '58%' } })), h('span.chip.gold', null, ic('trophy'), 'Beaten')));
+      const el = h('div.ov', null, h('div.si', null, h('i.si-glow'), card, art), closeBtn());
+      const rows = () => [[user.box], [key.box, paste], [go, site]];
+      function paint() {
+        const all = rows();
+        all.flat().forEach(x => x.classList.remove('f'));
+        const r = all[fi]; (r[Math.min(col, r.length - 1)]).classList.add('f');
+        el.classList.toggle('typing', !!typing);
+      }
+      const say = (t, bad) => { msg.textContent = t || ''; msg.classList.toggle('bad', !!bad); };
+
+      // typing: focus the real field and bring up the keyboard; A / Enter moves on, B puts the keyboard away
+      function type(f) {
+        typing = f; connecting = Date.now();
+        f.inp.focus({ preventScroll: true }); const n = f.inp.value.length; try { f.inp.setSelectionRange(n, n); } catch { }
+        f.box.classList.add('typing'); call('keyboard', true); paint(); Hints.render();
+      }
+      function stop() {
+        const f = typing; typing = null; connecting = 0;
+        if (f) { f.box.classList.remove('typing'); if (document.activeElement === f.inp) f.inp.blur(); }
+        call('keyboard', false); paint(); Hints.render();
+      }
+      function next() {   // A / Enter while typing
+        if (typing === user) { fi = 1; col = 0; type(key); return; }
+        stop(); fi = 2; col = 0; paint();
+        if (user.inp.value.trim() && key.inp.value.trim()) submit();
+      }
+      [user, key].forEach(f => {
+        f.inp.addEventListener('blur', () => setTimeout(() => {
+          if (document.activeElement === f.inp || typing !== f) return;
+          if (connecting && Date.now() - connecting < 700) { f.inp.focus({ preventScroll: true }); return; }
+          typing = null; f.box.classList.remove('typing'); call('keyboard', false); paint(); Hints.render();
+        }, 0));
+        f.inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); next(); } else if (e.key === 'Escape') { e.preventDefault(); stop(); } });
+        f.inp.addEventListener('input', () => say(''));
+        f.box.onclick = e => { e.preventDefault(); if (busy) return; fi = f === user ? 0 : 1; col = 0; if (typing !== f) type(f); };
+      });
+      function pasteKey(auto) {
+        const k = call('clipboardKey') || '';
+        if (k) { key.inp.value = k; key.box.classList.add('got'); setTimeout(() => key.box.classList.remove('got'), 900); say(auto ? 'Got your key from the clipboard.' : 'Key pasted.'); haptic('select');
+          fi = 2; col = 0; paint(); return true; }
+        if (!auto) { say('No key on the clipboard yet. Copy the Web API key on the website first.', true); Sound.play('error'); }
+        return false;
+      }
+      paste.onclick = e => { e.preventDefault(); e.stopPropagation(); pasteKey(false); };
+      function submit() {
+        if (busy) return;
+        const u = user.inp.value.trim(), k = key.inp.value.trim();
+        if (!u) { say('Enter your username first.', true); fi = 0; paint(); Sound.play('error'); return; }
+        if (!k) { say('Add your Web API key. “Get my key” shows where it is.', true); fi = 1; paint(); Sound.play('error'); return; }
+        busy = true; el.classList.add('busy'); say('Checking with RetroAchievements…'); haptic('click');
+        RA.check(u, k, r => {
+          busy = false; el.classList.remove('busy');
+          if (!r.ok) { say(r.error || 'Couldn’t sign in.', true); Sound.play('error'); card.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-.6rem)' }, { transform: 'translateX(.5rem)' }, { transform: 'translateX(-.3rem)' }, { transform: 'none' }], { duration: 380, easing: 'ease-out' }); return; }
+          welcome(r);
+        });
+      }
+      function welcome(r) {
+        Sound.play('select'); call('haptic', 'heavy');
+        const av = r.avatar ? h('img.av', { src: r.avatar, alt: '' }) : h('i.av', null, ic('user'));
+        put(card, h('div.si-hi', null, av,
+          h('small', { text: 'Signed in' }), h('h2', { text: `Welcome, ${r.user}` }),
+          h('p.si-lead', { text: `${(r.points || 0).toLocaleString()} points. Matching your games now: progress shows up on each game and on your profile.` }),
+          h('div.si-btns', null, h('span.btn.primary.f', { onclick: () => done(true) }, 'See my profile'), h('span.btn', { onclick: () => done(false) }, 'Done'))));
+        o.done = true; o.hints = [['a', 'Profile'], ['b', 'Done']]; Hints.render();
+      }
+      function done(profile) { popOverlay(true); if (profile) Profile.open(); }
+      const o = { el, hints: [['a', 'Select'], ['b', 'Close']],
+        onClose: () => { if (typing) stop(); },
+        onResume: () => { if (!o.done && !key.inp.value) pasteKey(true); },   // back from the website with the key copied
+        input(b) {
+          if (o.done) { if (b === 'a') done(true); else if (b === 'b') done(false); return; }
+          if (busy) return;
+          if (typing) { if (b === 'a' || b === 'down') next(); else if (b === 'b') stop(); else if (b === 'up' && typing === key) { fi = 0; type(user); } return; }
+          const r = rows()[fi];
+          if (b === 'up' || b === 'down') { const k = clamp(fi + (b === 'down' ? 1 : -1), 0, 2); if (k !== fi) { fi = k; col = 0; paint(); haptic(); } }
+          else if (b === 'left' || b === 'right') { const k = clamp(col + (b === 'right' ? 1 : -1), 0, r.length - 1); if (k !== col) { col = k; paint(); haptic(); } }
+          else if (b === 'a') {
+            const x = r[Math.min(col, r.length - 1)];
+            if (x === user.box) type(user); else if (x === key.box) type(key); else if (x === paste) pasteKey(false);
+            else if (x === go) submit(); else if (x === site) { haptic('click'); say('Copy the Web API key, then come back here.'); call('openUrl', KEY_URL); }
+          }
+          else if (b === 'b') popOverlay();
+        } };
+      go.onclick = () => { fi = 2; col = 0; paint(); submit(); };
+      site.onclick = () => { fi = 2; col = 1; paint(); say('Copy the Web API key, then come back here.'); call('openUrl', KEY_URL); };
+      pushOverlay(o); paint();
+      if (RA.user) setTimeout(() => pasteKey(true), 300);
+    }
+    return { open };
+  })();
+
   /** Native text input (Android keyboard dialog). */
   const Text = {
     n: 0, cb: {},
-    ask(title, value, cb) {
+    ask(title, value, cb, secret) {
       const id = 't' + (++Text.n); Text.cb[id] = cb;
-      if (window.OdinBridge) call('promptText', id, title, value || '', false);
+      if (window.OdinBridge) call('promptText', id, title, value || '', !!secret);
       else { const v = window.prompt(title, value || ''); setTimeout(() => Text.done(id, v), 0); }
     },
     done(id, v) { const cb = Text.cb[id]; delete Text.cb[id]; cb && cb(v); },
@@ -1416,6 +1903,17 @@
         { icon: 'refresh', label: 'Check again', desc: 'Looks in Alcove › bios, RetroArch › system, BIOS folders and your game folders', run: () => Setup.checkBios(() => { Settings.repaint(); toast('BIOS check done'); }) },
       ];
     } },
+    { name: 'Achievements', icon: 'trophy', rows: () => RA.on ? [
+      { icon: 'trophy', label: 'Your achievements', desc: `${RA.user}${RA.summary ? ' · ' + raPoints(RA.summary) : ''} · also a tab on the home screen`, go: true, run: () => Nav.show('achievements') },
+      { icon: 'refresh', label: 'Refresh', desc: 'Points, badges and progress for every game', run: () => { RA.load(true, true); toast('Refreshing…'); } },
+      { icon: 'scan', label: 'Match my games again', desc: 'Looks up every game’s achievement set again', run: () => { call('raRematch'); toast('Matching your games…'); } },
+      { icon: 'pad', label: 'Earning achievements', desc: 'They unlock in the emulator: sign in to RetroAchievements in RetroArch, PPSSPP, DuckStation and others too' },
+      { icon: 'close', label: 'Sign out', danger: true, run: () => RA.signOut() },
+    ] : [
+      { icon: 'trophy', label: 'Sign in to RetroAchievements', desc: 'Your username and Web API key. Free account', go: true, run: () => RA.signIn() },
+      { icon: 'link', label: 'Get your Web API key', desc: 'retroachievements.org › Settings › Keys', go: true, run: () => call('openUrl', 'https://retroachievements.org/settings') },
+      { icon: 'pad', label: 'How it works', desc: 'Achievements unlock in your emulator. Alcove shows progress and badges for every game, and your profile' },
+    ] },
     { name: 'Artwork', icon: 'image', rows: () => [
       { label: 'Download missing artwork', desc: 'Box art, logos, screenshots and HD backgrounds', value: /Artwork/.test(S.busy) ? S.busy : '', go: true, run: () => { call('scrape', null, JSON.stringify(S.settings.scrapeKinds), false); toast('Getting artwork in the background'); } },
       { label: 'Download all artwork again', desc: 'Replaces what you have', go: true, run: () => { call('scrape', null, JSON.stringify(S.settings.scrapeKinds), true); toast('Refreshing all artwork'); } },
@@ -1506,6 +2004,7 @@
       row('Box art and screenshots', 'libretro-thumbnails, TheGamesDB, SteamGridDB and IGDB'),
       row('Game information', 'libretro-database, and ScreenScraper with your account'),
       row('Native ports', 'Identified with Recompa’s catalog (recompa.app)'),
+      row('Achievements', 'RetroAchievements (retroachievements.org)'),
       row('Console logos', 'Wikimedia Commons'),
       row('Typeface', 'Inter by Rasmus Andersson, SIL Open Font License 1.1 (fonts/OFL.txt)'),
       row('Trademarks', 'Names and logos belong to their owners. Not affiliated with any of them.'),
@@ -1787,7 +2286,8 @@
     const d = new Date(s.epoch || Date.now()), t = s.time ? s.time + (s.ampm ? ' ' + s.ampm : '') : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     put($('#status'), S.busy ? h('span.act', null, h('i'), S.busy) : null,
       s.battery >= 0 ? h('span.batt', { class: s.charging ? 'chg' : '' }, h('b', null, h('i', { style: { width: `calc(${clamp(s.battery, 0, 100)}% - .24rem)` } })), `${s.battery}%`) : null,
-      h('span', { text: t }));
+      h('span', { text: t }),
+      h('span.me', { 'data-k': 'select', onclick: () => Profile.open() }, Profile.avatar()));
   }
   const pollStatus = () => { if (document.hidden) return; S.status = parse(call('getDeviceStatus'), null); renderStatus(); Power.apply(); };
 
@@ -1834,8 +2334,9 @@
         if (it) list.push(['a', v.apps ? 'Open' : playLabel(it)], ['x', 'Options']);
         else if (v && v.opens) list.push(['a', 'Open']);
         else if (v && v.search) list.push(['a', 'Type']);
+        else if (v && v.hints) list.push(...v.hints);
         if (Nav.depth > 1) list.push(['b', 'Back']);
-        list.push(['l1', 'Tabs'], ['start', 'Settings']);
+        list.push(['l1', 'Tabs'], ['select', 'Profile'], ['start', 'Settings']);
       }
       const sig = sw + JSON.stringify(list); if (sig === Hints.sig) return; Hints.sig = sig;   // unchanged: don't rebuild (it repainted every step)
       put($('#hints'), list.map(([k, t]) => h('span', { 'data-k': k === 'l1' ? 'r1' : k }, h('kbd', { class: k.length > 1 ? 'wide' : '', text: K(k) }), t)));
@@ -1857,8 +2358,9 @@
     switch (b) {
       case 'a': if (it) launch(it); break;
       case 'x': if (it) options(it); break;
-      case 'r3': case 'y': if (it && b === 'r3') Details.open(it); else if (b === 'y') Nav.setTab(3); break;
-      case 'start': case 'select': Settings.open(); break;
+      case 'r3': case 'y': if (it && b === 'r3') Details.open(it); else if (b === 'y') Nav.show('search'); break;
+      case 'start': Settings.open(); break;
+      case 'select': Profile.open(); break;
       case 'b': if (!Nav.back() && Nav.tab() !== 0) Nav.setTab(0); break;
       case 'l1': Nav.setTab(Nav.tab() - 1); break;
       case 'r1': Nav.setTab(Nav.tab() + 1); break;
@@ -1944,7 +2446,7 @@
     loadEmus(); pollStatus();
     S.info = parse(call('getInfo'), S.info) || S.info;
     const back = document.body.classList.contains('launching');
-    if (played) reload();
+    if (played) { reload(); RA.afterPlay(); }
     if (back) Return.play();
     else $('#launch').classList.remove('on');
     const o = top(); if (o && o.onResume) o.onResume();
@@ -1960,6 +2462,7 @@
   window.odinOnLibraryChanged = n => {
     const had = new Set(S.items.filter(i => i.kind === 'rom').map(i => i.id));
     S.busy = ''; loadEmus(); reload(); renderStatus();
+    if (RA.on) call('getRAState', true, false);   // new games: find their achievement sets
     const added = had.size ? S.items.filter(i => i.kind === 'rom' && !had.has(i.id)).length : 0;   // (not on the very first scan)
     if (added && Onboarding.step !== 'scan') toast(added === 1 ? 'Added 1 new game' : `Added ${added} new games`);
     if (Onboarding.step === 'scan') {
@@ -1987,9 +2490,8 @@
   window.odinHz = hz => document.body.classList.toggle('hz60', hz > 0 && hz < 90);
   window.odinHz(+call('animHz') || +((parse(call('getInfo'), null) || {}).refreshRate) || 0);   // until the first press shows the real rate
   // the app made the WebView focusable for typing: focus the field again so the keyboard connects to it
-  window.odinKeyboardReady = () => { const el = document.querySelector('.se-box.typing .se-in'); if (el) { el.blur(); el.focus({ preventScroll: true }); const n = el.value.length; el.setSelectionRange(n, n); } };
+  window.odinKeyboardReady = () => { const el = document.querySelector('.se-box.typing .se-in, .si-f.typing input'); if (el) { el.blur(); el.focus({ preventScroll: true }); const n = el.value.length; el.setSelectionRange(n, n); } };
   window.odinOnKeyboard = shown => { const a = document.activeElement; if (!shown && a && a.tagName === 'INPUT') a.blur(); };
-  window.odinOnRA = () => {};
   window.odinOnDownload = (id, path, err) => Setup.done(id, path, err);
   window.odinOnBios = (id, res) => Setup.done(id, res);
 
@@ -1999,7 +2501,7 @@
     S.info = parse(call('getInfo'), {}) || {};
     if (S.info.debug) window.__ow = { S, Nav, reload, launch, Power, Onboarding, chooseEmu, playWith, P };   // test handle: debug builds only
     S.secrets = parse(call('getSecretStatus'), {}) || {};
-    loadLibrary(); loadEmus();
+    loadLibrary(); loadEmus(); RA.load(true, false);
     pollStatus(); setInterval(pollStatus, 30000);
     Setup.checkBios(() => { if (Nav.tab() === 1 && !top()) Nav.refresh(true); });
     Nav.home();
@@ -2045,6 +2547,13 @@
     if (q.get('still')) document.head.append(Object.assign(document.createElement('style'), { textContent: '*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}' }));
     if (q.get('layout')) try { localStorage.setItem('ow.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('ow.settings') || '{"onboarded":true,"v":7}'), layout: q.get('layout'), ...(q.get('bg') ? { background: q.get('bg') } : {}) })); } catch { }
     if (q.get('at')) setTimeout(() => { for (let k = 0; k < +q.get('at'); k++) odinInput('right'); }, 300);
+    // ?open=profile|ach|details|reward|settings: open a screen straight away (for screenshots)
+    if (q.get('open')) setTimeout(() => { const w = q.get('open'), g = () => S.byId.get('g1');
+      if (w === 'profile') Profile.open(); else if (w === 'signin') SignIn.open(); else if (w === 'hub') Nav.show('achievements'); else if (w === 'ach') Achievements.open(g()); else if (w === 'details') Details.open(g());
+      else if (w === 'reward') Reward.show(g(), { title: 'Jak', n: 8, max: 12, award: null }, [{ title: 'Precursor Door', points: 25, badge: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="#b4542f"/></svg>') }]);
+      else if (w === 'settings') { Settings.open(); for (let k = 0; k < +(q.get('sec') || 0); k++) odinInput('down'); }
+      for (let k = 0; k < +(q.get('down') || 0); k++) odinInput('down');
+      (q.get('press') || '').split(',').filter(Boolean).forEach((b, k) => setTimeout(() => odinInput(b), 300 * (k + 1))); }, 500);
     const icon = (l, hu) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144"><rect rx="34" width="144" height="144" fill="hsl(${hu},65%,48%)"/><text x="72" y="96" font-size="70" font-family="sans-serif" font-weight="700" fill="white" text-anchor="middle">${l[0]}</text></svg>`);
     if (q.get('tidy')) {   // a second copy of a game and a port with its disc: setup's "Keep it tidy" step
       items.push({ ...items.find(i => /Namco/.test(i.title)), id: 'namco-eu', file: 'namco museum (europe).iso', media: {}, stats: {} });
@@ -2067,6 +2576,26 @@
       getSecretStatus: () => '{}', launch: () => '', setFlag: () => {}, setOverride: () => {}, scrape: () => {}, haptic: () => {}, clearHistory: () => {},
       listSounds: () => JSON.stringify({ tactile: ['move.wav'], soft: ['move.wav'], retro: ['move.wav'], ...(new URLSearchParams(location.search).get('mysounds') ? { 'My sounds': ['select.wav', 'move.wav'] } : {}) }),
       listDir: () => JSON.stringify({ path: '/storage/emulated/0', dirs: [{ name: 'Games', path: '/storage/emulated/0/Games' }] }),
+      // RetroAchievements (?ra=0: signed out)
+      ...(() => {
+        const on = () => q.get('ra') !== '0' && ls('ow.raMock') !== 'out';
+        const badge = k => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="hsl(${k * 47 % 360},60%,42%)"/><path d="M22 18h20v12a10 10 0 0 1-20 0z" fill="#fff" opacity=".85"/><rect x="28" y="40" width="8" height="8" fill="#fff" opacity=".85"/></svg>`)}`;
+        const NAMES = ['First Steps', 'Power Cell Collector', 'Precursor Door', 'Fisherman', 'Snowy Mountain', 'Boggy Billy', 'Lurker Ship', 'Blue Sage', 'Red Sage', 'Gol and Maia', 'No Death Run', 'Orb Hunter'];
+        const ach = g => NAMES.map((t, k) => ({ id: k + 1, title: t, desc: `Do the ${t.toLowerCase()} thing in a single sitting without help.`, points: [5, 10, 10, 25, 5, 10, 25, 50, 10, 25, 50, 10][k], badge: badge(k + g),
+          earned: k < (g === 1 ? 7 : 12) ? `2026-12-0${(k % 5) + 1} 18:${10 + k}:00` : null, hc: k % 2 === 0, rarity: 60 - k * 4.7 }));
+        const st = () => ({ signedIn: on(), user: on() ? 'jaydusk' : null, matches: { g1: 1, g3: 2, g6: 3 }, sets: { 1: { max: 12, points: 235 }, 2: { max: 12, points: 235 }, 3: { max: 40, points: 600 } },
+          progress: on() ? { 1: { n: 7, hc: 4, max: 12, award: 'beaten-softcore' }, 2: { n: 12, hc: 12, max: 12, award: 'mastered' }, 9: { n: 1, max: 206, title: 'Maximo: Ghosts to Glory', console: 'PlayStation 2', icon: badge(77) } } : {} });
+        return {
+          getRAState: () => JSON.stringify(st()),
+          getRetroAchievements: () => on() ? JSON.stringify({ user: 'jaydusk', points: q.get('soft') ? 0 : 4210, softcore: 20, motto: 'LET’S GET IT', presence: 'Playing Midway Arcade Treasures', rank: 18342, since: '2019-04-02 10:00:00', avatar: badge(200),
+            badges: [6, 5, 4, 3].map(k => ({ title: NAMES[k], desc: 'Mock', game: 'Jak and Daxter', gameId: 1, points: 10, date: `2026-12-0${k} 18:00:00`, badge: badge(k + 1) })) }) : null,
+          getRAGame: (id, g) => { setTimeout(() => window.odinOnRAGame(id, { id: g, title: 'Mock', n: g === 1 ? 7 : 12, hc: 4, max: 12, award: g === 2 ? 'mastered' : null, achievements: ach(g) }), 400); return null; },
+          raSignIn: (id, u, k) => setTimeout(() => { if (k === 'bad') return window.odinOnRASignIn(id, { ok: false, error: 'That username and key don’t match. Copy the Web API key from your RetroAchievements settings.' }); sv('ow.raMock', 'in'); window.odinOnRASignIn(id, { ok: true, user: u, points: 4210, avatar: badge(200) }); }, 900),
+          clipboardKey: () => '',
+          raSignOut: () => sv('ow.raMock', 'out'), raRematch: () => {}, openUrl: u => console.log('openUrl', u),
+          getPlayStats: () => JSON.stringify({ days: Array.from({ length: 182 }, (_, k) => (Math.sin(k * 1.7) > .35 ? Math.round(Math.abs(Math.sin(k)) * 9000) : 0)), sessions: 64, longest: 11400, total: 54300 }),
+        };
+      })(),
     };
   }
 
