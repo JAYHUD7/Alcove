@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- **Updates inside Alcove:** Alcove checks this project's GitHub releases a few times a day (no account needed) and
+  tells you once when there's a new version. Settings › System › Updates shows what's new and installs it: the
+  download is checked against GitHub's fingerprint and must be signed with the same key as your Alcove, then
+  Android asks you to confirm. Automatic checks can be switched off.
+
 ## 1.1.0
 
 - **RetroAchievements, built in:** sign in with your username and Web API key (Settings › Achievements). Every game is

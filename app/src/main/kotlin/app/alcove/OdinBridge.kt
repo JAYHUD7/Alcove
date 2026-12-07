@@ -197,6 +197,14 @@ class OdinBridge(private val a: MainActivity) {
     /** Play history for the profile: per-day seconds (last 182 days), session count, longest session, first session, per-game seconds this month. */
     @JavascriptInterface fun getPlayStats(): String = db.playStats(182).toString()
 
+    // ================================================================ updates (GitHub Releases)
+
+    /** Looks for a newer release → odinOnUpdate({state:'info', current, latest, newer, notes, apk…}). */
+    @JavascriptInterface
+    fun checkUpdate(force: Boolean) { Thread { val r = a.updater.check(force).put("state", "info"); a.js("window.odinOnUpdate && window.odinOnUpdate($r)") }.start() }
+    /** Download, verify and install the latest release → odinOnUpdate({state: downloading|verifying|installing|confirm|permission|error…}). */
+    @JavascriptInterface fun installUpdate() = a.updater.install()
+
     // ================================================================ files, settings, system
 
     @JavascriptInterface fun getSettings(): String = readTextFile(UiStorage.SETTINGS) ?: "{}"

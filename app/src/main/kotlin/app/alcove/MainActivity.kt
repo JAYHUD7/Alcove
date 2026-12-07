@@ -83,6 +83,7 @@ class MainActivity : Activity() {
         private set
     lateinit var ra: RetroAchievements
         private set
+    val updater by lazy { Updater(this) }
 
     private lateinit var container: FrameLayout
     private var webView: WebView? = null

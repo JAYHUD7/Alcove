@@ -1724,6 +1724,96 @@
     return { open };
   })();
 
+
+  // ------------------------------------------------------------------ updates (GitHub Releases)
+  // Alcove checks your GitHub releases now and then (never more than every few hours, no account), says so once when
+  // there's a newer version, and installs it from here: download, check it's genuine, then Android's own confirmation.
+  const mdLite = text => {   // release notes: headings, bullets, paragraphs, **bold** and `code`
+    const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const inl = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>').replace(/\[(.+?)\]\((.+?)\)/g, '$1');
+    let html = '', list = false, para = [];
+    const flush = () => { if (para.length) { html += `<p>${inl(para.join(' '))}</p>`; para = []; } if (list) { html += '</ul>'; list = false; } };
+    for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+      const l = raw.trim();
+      if (!l) { flush(); continue; }
+      if (/^#\s/.test(l)) { flush(); continue; }   // the title: shown above already
+      if (/^#{2,}\s/.test(l)) { flush(); html += `<h4>${inl(l.replace(/^#+\s/, ''))}</h4>`; continue; }
+      if (/^([-*]|\d+\.)\s/.test(l)) { if (para.length) { html += `<p>${inl(para.join(' '))}</p>`; para = []; } if (!list) { html += '<ul>'; list = true; } html += `<li>${inl(l.replace(/^([-*]|\d+\.)\s/, ''))}</li>`; continue; }
+      if (list) { html += '</ul>'; list = false; }
+      para.push(l);
+    }
+    flush(); return html;
+  };
+  const mb = n => `${(n / 1048576).toFixed(n > 10485760 ? 0 : 1)} MB`;
+  const Update = (() => {
+    let info = null, cur = null;
+    const U = {
+      get info() { return info; },
+      check(force) { call('checkUpdate', !!force); },
+      row() {
+        return { icon: 'up', label: 'Updates', desc: !info ? 'Look for a new version of Alcove' : info.error && !info.latest ? info.error : info.newer ? `Alcove ${info.latest} is ready to install` : `You’re up to date · ${info.current}`,
+          value: info && info.newer ? 'Update' : '', go: true, run: () => U.open() };
+      },
+      open() {
+        if (cur) return;
+        let state = info ? 'info' : 'checking', prog = 0, msg = '';
+        const notes = h('div.up-notes'), noteClip = h('div.up-clip', null, notes);
+        const head = h('div.up-head'), act = h('div.up-act');
+        const el = h('div.ov', null, h('div.up', null, h('i.up-glow'), h('div.up-side', null, h('div.up-mark', { html: MARK }), head, act), h('section.up-right', null, h('h4', { text: 'What’s new' }), noteClip)), closeBtn());
+        let btn = 0, scrollY = 0;
+        const buttons = () => [...act.querySelectorAll('.btn')];
+        function paint() {
+          const i = info || {};
+          const busy = /downloading|verifying|installing|confirm/.test(state);
+          put(head,
+            h('small.up-eye', { text: state === 'checking' ? 'Checking for updates' : i.newer ? 'Update available' : i.latest ? 'Up to date' : 'Updates' }),
+            h('h2', { text: i.newer ? `Alcove ${i.latest}` : i.latest ? `Alcove ${i.current}` : 'Alcove' }),
+            h('p.up-sub', { text: [i.newer ? `You have ${i.current}` : i.latest ? 'You have the latest version' : '', i.apk && i.newer ? mb(i.apk.size) : '', i.published ? new Date(i.published).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' }) : ''].filter(Boolean).join(' · ') }));
+          const bar = h('div.up-prog', null, h('i.bar', null, h('i', { style: { width: Math.round(prog * 100) + '%' } })),
+            h('small', { text: state === 'downloading' ? `Downloading · ${Math.round(prog * 100)}%` : state === 'verifying' ? 'Checking it’s genuine…' : state === 'installing' ? 'Installing…' : 'Confirm the update in Android’s window' }));
+          const status = state === 'error' ? h('p.up-msg.bad', { text: msg }) : state === 'permission' ? h('p.up-msg', { text: 'Allow Alcove to install updates (the switch on the next screen), then come back. It carries on from here.' })
+            : state === 'cancelled' ? h('p.up-msg', { text: 'Update cancelled. You can try again any time.' }) : state === 'checking' ? h('p.up-msg', { text: 'Looking for a new version…' })
+            : i.error && !i.latest ? h('p.up-msg.bad', { text: i.error }) : null;
+          put(act, busy ? bar : null, status,
+            busy ? null : h('div.up-btns', null, i.newer && i.apk ? h('span.btn.primary', { onclick: () => go() }, ic('up'), state === 'error' || state === 'cancelled' ? 'Try again' : 'Update now') : null,
+              h('span.btn', { class: i.newer ? '' : 'primary', onclick: () => (i.newer ? popOverlay() : (state = 'checking', paint(), U.check(true))) }, i.newer ? 'Later' : 'Check again')),
+            i.newer && !i.apk && i.url ? h('p.up-msg', { text: 'This release has no APK attached. Get it from the GitHub page.' }) : null);
+          btn = clamp(btn, 0, Math.max(0, buttons().length - 1)); buttons().forEach((b, k) => b.classList.toggle('f', k === btn));
+          notes.innerHTML = i.notes ? mdLite(i.notes) : `<p class="up-none">${state === 'checking' ? '' : 'No notes for this release.'}</p>`;
+        }
+        function go() { if (!info || !info.newer) return; state = 'downloading'; prog = 0; paint(); haptic('click'); call('installUpdate'); }
+        cur = { el, hints: [['a', 'Select'], ['b', 'Close']], paint,
+          onResume: () => { if (state === 'permission') go(); },
+          set(o) {
+            if (o.state === 'info') { info = o; if (state === 'checking' || state === 'info') state = 'info'; }
+            else if (o.state === 'downloading') { state = 'downloading'; prog = o.total ? o.done / o.total : 0; }
+            else { state = o.state; msg = o.message || ''; if (state === 'error') Sound.play('error'); }
+            paint();
+          },
+          onClose: () => { cur = null; },
+          input(b) {
+            if (b === 'left' || b === 'right') { const k = clamp(btn + (b === 'right' ? 1 : -1), 0, buttons().length - 1); if (k !== btn) { btn = k; paint(); haptic(); } }
+            else if (b === 'up' || b === 'down') { const max = Math.max(0, notes.offsetHeight - noteClip.clientHeight); scrollY = clamp(scrollY + (b === 'down' ? 1 : -1) * rem() * 6, 0, max); notes.style.transform = `translateY(${-scrollY}px)`; }
+            else if (b === 'a') { const x = buttons()[btn]; if (x) x.click(); }
+            else if (b === 'b') { if (!/downloading|verifying|installing/.test(state)) popOverlay(); }
+          } };
+        pushOverlay(cur); paint();
+        if (!info) U.check(false);
+      },
+    };
+    window.odinOnUpdate = o => {
+      if (!o) return;
+      if (o.state === 'info') {
+        info = o; Settings.repaint();
+        // say it once per version, quietly, when you're not in the middle of something
+        let seen = ''; try { seen = localStorage.getItem('ow.upd.seen') || ''; } catch { }
+        if (o.newer && seen !== o.latest && !cur && !Onboarding.step) { try { localStorage.setItem('ow.upd.seen', o.latest); } catch { } toast(`Alcove ${o.latest} is available · Settings › System › Updates`, 4200); }
+      }
+      if (cur) cur.set(o);
+    };
+    return U;
+  })();
+
   /** Native text input (Android keyboard dialog). */
   const Text = {
     n: 0, cb: {},
@@ -1926,6 +2016,8 @@
       { label: 'Use Alcove as the home screen', desc: 'Opens when you press Home', value: S.info.isDefaultHome ? 'On' : 'Off', go: true, run: () => call('openHomeSettings') },
       { label: 'Wi-Fi', go: true, run: () => call('openWifiSettings') },
       { label: 'Android settings', go: true, run: () => call('openAndroidSettings') },
+      Update.row(),
+      { label: 'Check for updates automatically', desc: 'Looks for a new version a few times a day and tells you once', toggle: S.settings.autoUpdate !== false, run: () => set('autoUpdate', S.settings.autoUpdate === false) },
       { label: 'Run setup again', desc: 'Find games, tidy up, match emulators and pick a layout, from the start', go: true, run: () => { while (Overlays.length) popOverlay(true); Onboarding.open(); } },
       { label: 'Reload interface', desc: 'Applies changes to the interface files', run: () => call('reloadUI') },
       { label: 'Restore the original interface files', desc: 'Undoes your edits to them', danger: true, run: () => call('resetUIFiles') },
@@ -2507,6 +2599,7 @@
     Setup.checkBios(() => { if (Nav.tab() === 1 && !top()) Nav.refresh(true); });
     Nav.home();
     requestAnimationFrame(() => document.body.classList.remove('booting'));
+    if (S.settings.autoUpdate !== false && !S.info.debug) setTimeout(() => Update.check(false), 6000);   // (a debug build can't take a release anyway)
     if (!S.settings.onboarded || S.info.freshInstall) Onboarding.open();   // a reinstall keeps settings on storage, but deserves the setup
     else if (S.settings.autoScrape && S.items.some(i => (i.kind === 'rom' || ['ports', 'pc'].includes(i.platform)) && !coverUrl(i))) setTimeout(() => call('scrape', null, JSON.stringify(S.settings.scrapeKinds), false), 3000);
   }
@@ -2550,7 +2643,7 @@
     if (q.get('at')) setTimeout(() => { for (let k = 0; k < +q.get('at'); k++) odinInput('right'); }, 300);
     // ?open=profile|ach|details|reward|settings: open a screen straight away (for screenshots)
     if (q.get('open')) setTimeout(() => { const w = q.get('open'), g = () => S.byId.get('g1');
-      if (w === 'profile') Profile.open(); else if (w === 'signin') SignIn.open(); else if (w === 'hub') Nav.show('achievements'); else if (w === 'ach') Achievements.open(g()); else if (w === 'details') Details.open(g());
+      if (w === 'profile') Profile.open(); else if (w === 'signin') SignIn.open(); else if (w === 'hub') Nav.show('achievements'); else if (w === 'update') Update.open(); else if (w === 'ach') Achievements.open(g()); else if (w === 'details') Details.open(g());
       else if (w === 'reward') Reward.show(g(), { title: 'Jak', n: 8, max: 12, award: null }, [{ title: 'Precursor Door', points: 25, badge: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="8" fill="#b4542f"/></svg>') }]);
       else if (w === 'settings') { Settings.open(); for (let k = 0; k < +(q.get('sec') || 0); k++) odinInput('down'); }
       for (let k = 0; k < +(q.get('down') || 0); k++) odinInput('down');
@@ -2594,6 +2687,9 @@
           raSignIn: (id, u, k) => setTimeout(() => { if (k === 'bad') return window.odinOnRASignIn(id, { ok: false, error: 'That username and key don’t match. Copy the Web API key from your RetroAchievements settings.' }); sv('ow.raMock', 'in'); window.odinOnRASignIn(id, { ok: true, user: u, points: 4210, avatar: badge(200) }); }, 900),
           clipboardKey: () => '',
           raSignOut: () => sv('ow.raMock', 'out'), raRematch: () => {}, openUrl: u => console.log('openUrl', u),
+          checkUpdate: () => setTimeout(() => window.odinOnUpdate({ state: 'info', current: '1.1.0', latest: q.get('upd') === '0' ? '1.1.0' : '1.2.0', newer: q.get('upd') !== '0', published: '2026-12-08T12:00:00Z', url: 'x',
+            notes: '# Alcove 1.2.0\n\nHey! A small one.\n\n## What\'s new\n\n- **Updates inside Alcove:** no more trips to GitHub.\n- **Faster start:** home appears sooner.\n\n## Good to know\n\n- Android asks you to confirm each update.', apk: { name: 'Alcove-1.2.0.apk', size: 7454797, url: 'x', sha256: '' } }), 300),
+          installUpdate: () => { let d = 0; const t = setInterval(() => { d += 900000; window.odinOnUpdate({ state: 'downloading', done: Math.min(d, 7454797), total: 7454797 }); if (d >= 7454797) { clearInterval(t); setTimeout(() => window.odinOnUpdate({ state: 'confirm' }), 400); } }, 200); },
           getPlayStats: () => JSON.stringify({ days: Array.from({ length: 182 }, (_, k) => (Math.sin(k * 1.7) > .35 ? Math.round(Math.abs(Math.sin(k)) * 9000) : 0)), sessions: 64, longest: 11400, total: 54300 }),
         };
       })(),
