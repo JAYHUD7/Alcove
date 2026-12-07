@@ -13,6 +13,9 @@
   26-week activity grid, play time by system, your most played games and your recent badges. It works without an
   account too.
 - **Mark as completed** in a game's Options. Beaten or mastered sets on RetroAchievements count automatically.
+- **Reinstalling is smoother:** a fresh install always runs setup (your settings live in the Alcove folder, so setup
+  used to be skipped), and artwork already in the Alcove folder is linked again instead of being lost. Settings ›
+  System › Run setup again starts it over whenever you like.
 
 ## 1.0.0
 

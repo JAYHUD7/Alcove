@@ -135,7 +135,7 @@ class MainActivity : Activity() {
         registerPackageReceiver()
         // Warm caches off the main thread so the first JS calls are instant, then rescan ROMs.
         Thread {
-            runCatching { library.loadPlatforms(); library.loadFromDb(); migrateV1() }
+            runCatching { library.loadPlatforms(); library.loadFromDb(); migrateV1(); relinkArt() }
             runCatching { apps.entries() }
             // After setup, every start also looks for new game folders (a new SD card, a "Dreamcast" folder you just copied)
             val st = storage.readJson(UiStorage.SETTINGS)
@@ -631,6 +631,30 @@ class MainActivity : Activity() {
                 js("window.odinOnLibraryChanged && window.odinOnLibraryChanged($n)")
             } finally { scanBusy = false }
         }.apply { name = "rom-scan"; start() }
+    }
+
+    /** Installed from scratch (not an update) and setup not yet finished here. Settings live on shared storage and
+     *  survive an uninstall, so "onboarded" alone would skip setup after a reinstall. */
+    fun isFreshInstall(): Boolean {
+        if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("setupDone", false)) return false
+        val pi = runCatching { packageManager.getPackageInfo(packageName, 0) }.getOrNull() ?: return false
+        return pi.firstInstallTime == pi.lastUpdateTime
+    }
+    fun markSetupDone() = getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("setupDone", true).apply()
+
+    /** After a reinstall the database is empty but the artwork is still in Alcove/media: link it again instead of
+     *  downloading it all over. Folders are media/<source>/<item id>/<kind>.<ext> (libretro art is found by name). */
+    private fun relinkArt() {
+        if (db.allMedia().isNotEmpty()) return
+        val sources = mapOf("tgdb" to "thegamesdb", "recompa" to "recompa", "sgdb" to "steamgriddb", "ss" to "screenscraper")
+        var n = 0
+        for ((dir, source) in sources) File(storage.mediaDir, dir).listFiles { f -> f.isDirectory }?.forEach { item ->
+            item.listFiles { f -> f.isFile && f.length() > 0 }?.forEach { f ->
+                val kind = f.nameWithoutExtension
+                if (kind.isNotEmpty() && kind != "video") { db.putMedia(item.name, kind, f.absolutePath.removePrefix(storage.root.absolutePath).trimStart('/'), source); n++ }
+            }
+        }
+        if (n > 0) Log.i(TAG, "relinked $n pictures already on disk")
     }
 
     /** v1 → v2: import history.json play stats and favorites into the database once. */

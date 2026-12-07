@@ -1926,6 +1926,7 @@
       { label: 'Use Alcove as the home screen', desc: 'Opens when you press Home', value: S.info.isDefaultHome ? 'On' : 'Off', go: true, run: () => call('openHomeSettings') },
       { label: 'Wi-Fi', go: true, run: () => call('openWifiSettings') },
       { label: 'Android settings', go: true, run: () => call('openAndroidSettings') },
+      { label: 'Run setup again', desc: 'Find games, tidy up, match emulators and pick a layout, from the start', go: true, run: () => { while (Overlays.length) popOverlay(true); Onboarding.open(); } },
       { label: 'Reload interface', desc: 'Applies changes to the interface files', run: () => call('reloadUI') },
       { label: 'Restore the original interface files', desc: 'Undoes your edits to them', danger: true, run: () => call('resetUIFiles') },
       { label: 'About', desc: 'Credits and thanks', value: `Alcove ${S.info.version || ''}`, go: true, run: () => credits() },
@@ -2227,7 +2228,7 @@
         }
         if (b === 'a') {
           haptic('click');
-          S.settings.layout = keys[li]; S.settings.onboarded = true; saveSettings();   // (home is built at the very end, once the artwork is in)
+          S.settings.layout = keys[li]; S.settings.onboarded = true; saveSettings(); call('setupDone');   // (home is built at the very end, once the artwork is in)
           if (S.settings.autoScrape && n) call('scrape', null, JSON.stringify(S.settings.scrapeKinds), false);   // (already running: ignored)
           if (Art.running) waitForArt(); else done();
         }
@@ -2506,8 +2507,8 @@
     Setup.checkBios(() => { if (Nav.tab() === 1 && !top()) Nav.refresh(true); });
     Nav.home();
     requestAnimationFrame(() => document.body.classList.remove('booting'));
-    if (!S.settings.onboarded) Onboarding.open();
-    else if (S.settings.autoScrape && S.items.some(i => i.kind === 'rom' && !coverUrl(i))) setTimeout(() => call('scrape', null, JSON.stringify(S.settings.scrapeKinds), false), 3000);
+    if (!S.settings.onboarded || S.info.freshInstall) Onboarding.open();   // a reinstall keeps settings on storage, but deserves the setup
+    else if (S.settings.autoScrape && S.items.some(i => (i.kind === 'rom' || ['ports', 'pc'].includes(i.platform)) && !coverUrl(i))) setTimeout(() => call('scrape', null, JSON.stringify(S.settings.scrapeKinds), false), 3000);
   }
 
   // ------------------------------------------------------------------ desktop mock (open index.html in Chrome)

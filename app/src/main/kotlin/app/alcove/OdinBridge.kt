@@ -233,7 +233,11 @@ class OdinBridge(private val a: MainActivity) {
         .put("isDefaultHome", a.isDefaultHome())
         .put("refreshRate", a.refreshRate())
         .put("debug", debuggable)
+        .put("freshInstall", a.isFreshInstall())
         .toString()
+
+    /** Setup finished: a fresh install doesn't run it again. */
+    @JavascriptInterface fun setupDone() = a.markSetupDone()
 
     @JavascriptInterface fun requestStorageAccess() = a.runOnUiThread { a.requestAllFilesAccess(force = true) }
     /** Android's own uninstall confirmation for an app. */
