@@ -1290,10 +1290,14 @@
       /** Checks the account → cb({ok, error?, user?, avatar?, points?}). */
       check(u, k, cb) {
         const id = 's' + (++n);
-        reqs[id] = r => { if (r && r.ok) { R.load(true, true); renderStatus(); Settings.repaint(); Profile.repaint(); } cb(r || { ok: false }); };
+        // the name (not the key) is kept in settings.json too, in the Alcove folder: it survives a reinstall, so signing
+        // back in is pre-filled. The key stays in app-private storage only.
+        reqs[id] = r => { if (r && r.ok) { S.settings.raUser = r.user; saveSettings(); R.load(true, true); renderStatus(); Settings.repaint(); Profile.repaint(); } cb(r || { ok: false }); };
         call('raSignIn', id, u, k);
       },
-      signOut() { call('raSignOut'); st = { ...st, signedIn: false, user: null, progress: {} }; R.summary = null; Nav.tabsChanged(); toast('Signed out of RetroAchievements'); renderStatus(); Settings.repaint(); Profile.repaint(); },
+      /** The name you last signed in with (kept through a reinstall), when you're signed out now. */
+      get lastUser() { return !R.on && S.settings.raUser || ''; },
+      signOut() { call('raSignOut'); delete S.settings.raUser; saveSettings(); st = { ...st, signedIn: false, user: null, progress: {} }; R.summary = null; Nav.tabsChanged(); toast('Signed out of RetroAchievements'); renderStatus(); Settings.repaint(); Profile.repaint(); },
       /** Back from a game: fetch that game's unlocks; anything new gets a card. */
       afterPlay() {
         const it = R.played; R.played = null;
@@ -1499,7 +1503,7 @@
             h('h2', { text: RA.on ? (s && s.user) || RA.user : 'You' }),
             h('p', { text: RA.on ? [raPoints(s) || null, s && s.rank ? `Rank #${s.rank.toLocaleString()}` : null, s && s.since ? `Member since ${s.since.slice(0, 4)}` : null].filter(Boolean).join(' · ') || 'RetroAchievements'
               : 'Sign in to RetroAchievements to see your achievements here' })),
-          F(h('span.btn', { class: RA.on ? '' : 'primary' }, ic('trophy'), RA.on ? 'Achievements' : 'Sign in'), () => (RA.on ? Nav.show('achievements') : RA.signIn())));
+          F(h('span.btn', { class: RA.on ? '' : 'primary' }, ic('trophy'), RA.on ? 'Achievements' : RA.lastUser ? 'Sign back in' : 'Sign in'), () => (RA.on ? Nav.show('achievements') : RA.signIn())));
 
         const tile = (v, l) => h('div.pf-tile', null, h('b', { text: v }), h('small', { text: l }));
         const tiles = h('div.pf-tiles', null,
@@ -1542,7 +1546,7 @@
         } else {
           right = h('section', null, h('h4', { text: 'Achievements' }),
             h('p.pf-empty', { text: 'Sign in with your RetroAchievements account to see progress and badges for each game, and a card when you earn one. Achievements unlock in your emulator, so sign in there too: RetroArch, PPSSPP, DuckStation and others.' }),
-            h('ul.list.pf-list', null, F(h('li', null, ic('trophy', 'lic'), h('div.lb', null, h('b', { text: 'Sign in' }), h('small', { text: 'Username and Web API key' })), ic('chev', 'ic chev')), () => RA.signIn(), 1)));
+            h('ul.list.pf-list', null, F(h('li', null, ic('trophy', 'lic'), h('div.lb', null, h('b', { text: RA.lastUser ? `Sign back in as ${RA.lastUser}` : 'Sign in' }), h('small', { text: RA.lastUser ? 'Your name is filled in already' : 'Username and Web API key' })), ic('chev', 'ic chev')), () => RA.signIn(), 1)));
         }
         // play time per system, longest first
         const bySys = {}; played.forEach(i => { bySys[i.platform] = (bySys[i.platform] || 0) + i.stats.seconds; });
@@ -1610,14 +1614,15 @@
   const SignIn = (() => {
     const KEY_URL = 'https://retroachievements.org/settings';
     function open() {
-      let fi = RA.user ? 1 : 0, col = 0, busy = false, typing = null, connecting = 0;
+      const known = RA.user || RA.lastUser;   // signing back in: the name is already there, only the key is missing
+      let fi = known ? 1 : 0, col = 0, busy = false, typing = null, connecting = 0;
       const field = (label, attrs, extra) => {
         const inp = h('input.si-in', { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
         const box = h('label.si-f', null, h('small', { text: label }), h('div.si-box', null, inp, extra || null));
         return { box, inp };
       };
       const paste = h('span.si-paste', null, ic('up'), 'Paste');
-      const user = field('Username', { type: 'text', value: RA.user || '', enterkeyhint: 'next', placeholder: 'Your RetroAchievements name' });
+      const user = field('Username', { type: 'text', value: known, enterkeyhint: 'next', placeholder: 'Your RetroAchievements name' });
       const key = field('Web API key', { type: 'password', enterkeyhint: 'go', placeholder: '32 letters and numbers' }, paste);
       const go = h('span.btn.primary', null, h('span.si-spin'), h('b', { text: 'Sign in' }));
       const site = h('span.btn', null, ic('link'), 'Get my key');
@@ -1719,7 +1724,7 @@
       go.onclick = () => { fi = 2; col = 0; paint(); submit(); };
       site.onclick = () => { fi = 2; col = 1; paint(); say('Copy the Web API key, then come back here.'); call('openUrl', KEY_URL); };
       pushOverlay(o); paint();
-      if (RA.user) setTimeout(() => pasteKey(true), 300);
+      if (known) setTimeout(() => pasteKey(true), 300);
     }
     return { open };
   })();
@@ -2039,7 +2044,8 @@
       { icon: 'pad', label: 'Earning achievements', desc: 'They unlock in the emulator: sign in to RetroAchievements in RetroArch, PPSSPP, DuckStation and others too' },
       { icon: 'close', label: 'Sign out', danger: true, run: () => RA.signOut() },
     ] : [
-      { icon: 'trophy', label: 'Sign in to RetroAchievements', desc: 'Your username and Web API key. Free account', go: true, run: () => RA.signIn() },
+      RA.lastUser ? { icon: 'trophy', label: `Sign back in as ${RA.lastUser}`, desc: 'Your name is filled in. Copy your Web API key and it fills in too', go: true, run: () => RA.signIn() }
+        : { icon: 'trophy', label: 'Sign in to RetroAchievements', desc: 'Your username and Web API key. Free account', go: true, run: () => RA.signIn() },
       { icon: 'link', label: 'Get your Web API key', desc: 'retroachievements.org › Settings › Keys', go: true, run: () => call('openUrl', 'https://retroachievements.org/settings') },
       { icon: 'pad', label: 'How it works', desc: 'Achievements unlock in your emulator. Alcove shows progress and badges for every game, and your profile' },
     ] },
@@ -2703,7 +2709,7 @@
       getLibrary: () => JSON.stringify({ platforms: plats, items }),
       getEmulators: () => JSON.stringify([{ id: 'armsx2', name: 'ARMSX2', installed: true, packages: ['x'] }, { id: 'nethersx2', name: 'NetherSX2', installed: false, packages: ['x'] },
         { id: 'dolphin', name: 'Dolphin', installed: false, packages: ['x'] }, { id: 'retroarch', name: 'RetroArch', installed: true, packages: ['x'] }]),
-      getSettings: () => ls('ow.settings') || JSON.stringify({ onboarded: true, v: 7, romFolders: ['/storage/emulated/0/Games'] }),
+      getSettings: () => ls('ow.settings') || JSON.stringify({ onboarded: true, v: 7, romFolders: ['/storage/emulated/0/Games'], ...(q.get('lastuser') ? { raUser: 'JAYHUD7' } : {}) }),
       saveSettings: s => sv('ow.settings', s),
       getDeviceStatus: () => JSON.stringify({ battery: 87, charging: false, epoch: Date.now() }),
       getInfo: () => JSON.stringify({ version: 'dev', allFilesAccess: true, isDefaultHome: false, debug: true }),

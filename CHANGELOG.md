@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- **Signing back in to RetroAchievements is pre-filled.** Alcove remembers your username (not your key) in the
+  Alcove folder, so even after a reinstall the sign-in opens with your name filled in, and the key fills itself in
+  from the clipboard. Signing out forgets it. Updates never sign you out.
+
 ## 1.3.0
 
 - **Updates that just happen.** Settings › System › Updates › Update plays Alcove's own update scene: the download
