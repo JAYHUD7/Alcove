@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- **Updating no longer asks which home app to use.** Updates now install through Android's own installer screen,
+  which stays in front while Alcove is replaced, then brings you straight back. (Coming from 1.2.0, the prompt may
+  show one last time, because 1.2.0 does that update.)
+
 ## 1.2.0
 
 - **Updates inside Alcove:** Alcove checks this project's GitHub releases a few times a day (no account needed) and

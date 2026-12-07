@@ -62,6 +62,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands a verified update APK to Android's installer (one-time read grant, nothing else). -->
+        <provider
+            android:name=".UpdateProvider"
+            android:authorities="app.alcove.update"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- Serves ROM files (read-only, configured folders only) to emulators as content:// URIs. -->
         <provider
             android:name=".RomProvider"

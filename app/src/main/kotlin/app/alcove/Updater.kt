@@ -1,14 +1,8 @@
 package app.alcove
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import org.json.JSONObject
 import java.io.File
@@ -21,12 +15,12 @@ import java.security.MessageDigest
  *  download  the release's .apk asset into cacheDir/update, with progress → odinOnUpdate({state:'downloading', …})
  *  verify    SHA-256 against the digest GitHub lists for the asset, and the signing certificate against the one
  *            this copy of Alcove is signed with. Anything else is refused (a debug build can't take a release APK).
- *  install   a PackageInstaller session; Android shows its own "Update this app?" confirmation.
+ *  install   Android's own installer screen (UpdateProvider serves the file), which stays in front while Alcove
+ *            is replaced, so no "choose a home app" prompt appears.
  */
 class Updater(private val a: MainActivity) {
     companion object {
         const val REPO = "JAYHUD7/Alcove"
-        private const val ACTION = "app.alcove.UPDATE_STATUS"
 
         /** "v1.10.2" > "1.9" */
         fun newer(latest: String, current: String): Boolean {
@@ -136,41 +130,15 @@ class Updater(private val a: MainActivity) {
         return m.isNotEmpty() && t.isNotEmpty() && m.intersect(t).isNotEmpty()
     }
 
+    /** Android's own installer screen does the install. It stays in front ("Installing…", then "App updated") while
+     *  Alcove is replaced, so Android never has to look for a home screen in between (a background session left the
+     *  screen empty for a moment, and Android asked which home app to use). Done or Open brings Alcove back. */
     private fun commit(apk: File) {
-        val installer = a.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(a.packageName)
-            setSize(apk.length())
-            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(UpdateProvider.uri(apk), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        a.runOnUiThread {
+            runCatching { a.startActivity(i); busy = false; emit(JSONObject().put("state", "confirm")) }
+                .onFailure { fail("Android’s installer didn’t open: ${it.message}") }
         }
-        val id = installer.createSession(params)
-        installer.openSession(id).use { s ->
-            apk.inputStream().use { inp -> s.openWrite("alcove.apk", 0, apk.length()).use { out -> inp.copyTo(out); s.fsync(out) } }
-            listen()
-            val pi = PendingIntent.getBroadcast(a, id, Intent(ACTION).setPackage(a.packageName),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            s.commit(pi.intentSender)
-        }
-    }
-
-    private var listening = false
-    private fun listen() {
-        if (listening) return; listening = true
-        val r = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, i: Intent) {
-                when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
-                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                        @Suppress("DEPRECATION") val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                        if (confirm != null) a.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        emit(JSONObject().put("state", "confirm"))
-                    }
-                    PackageInstaller.STATUS_SUCCESS -> { busy = false; emit(JSONObject().put("state", "done")) }   // usually we're restarted first
-                    PackageInstaller.STATUS_FAILURE_ABORTED -> { busy = false; emit(JSONObject().put("state", "cancelled")) }
-                    else -> fail(i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)?.let { "Android couldn’t install it: $it" } ?: "Android couldn’t install the update.")
-                }
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 33) a.registerReceiver(r, IntentFilter(ACTION), Context.RECEIVER_NOT_EXPORTED)
-        else a.registerReceiver(r, IntentFilter(ACTION))
     }
 }

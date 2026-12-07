@@ -99,7 +99,8 @@ most played games and recent badges. It works without an account. Mark any game 
 
 **Updates:** Settings › System › Updates checks this repo's latest GitHub release (`api.github.com`, no account) and
 installs it in place: the APK must match GitHub's SHA-256 digest and be signed with the same key as the installed Alcove,
-then Android asks you to confirm. Alcove checks on its own a few times a day and says so once per new version
+then Android's own installer screen does the install (it stays in front while Alcove is replaced, so Android never
+asks which home app to use). Alcove checks on its own a few times a day and says so once per new version
 (switch it off in Settings › System).
 
 **Games without box art** get a case of their own: the system's colour band and logo, the year and the title.
@@ -155,7 +156,8 @@ app/src/main/kotlin/app/alcove/
   ImageResizer.kt    on-demand resized images
   GameDb.kt          SQLite: games, info, media, play stats, overrides
   RetroAchievements.kt  sign-in, ROM hashing and matching, progress, per-game achievements (cached)
-  Updater.kt         in-app updates from GitHub Releases (check, download, verify, PackageInstaller)
+  Updater.kt         in-app updates from GitHub Releases (check, download, verify, hand to the installer)
+  UpdateProvider.kt  serves the verified update APK to Android's installer (one-time read grant)
 app/src/main/assets/ui/   index.html, style.css, app.js, platforms.json, emulators.json, fonts/, logos/
 tools/build_art_index.py  builds the TheGamesDB index
 ```
