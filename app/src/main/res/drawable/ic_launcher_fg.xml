@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alcove mark: an arched window onto a dusk sky, the sun low over dark hills, on a ledge.
+     Drawn at 90% so every part stays inside the 66dp safe zone of any icon shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.9" android:scaleY="0.9" android:pivotX="54" android:pivotY="54" android:translateY="-1">
+        <!-- the view through the window -->
+        <group>
+            <clip-path android:pathData="M37,78 V49 A17,17 0 0,1 71,49 V78 Z" />
+            <path android:pathData="M37,30 H71 V78 H37 Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="linear" android:startX="0" android:startY="32" android:endX="0" android:endY="78">
+                        <item android:offset="0" android:color="#FF2A2F6E" />
+                        <item android:offset="0.5" android:color="#FF9C4C7E" />
+                        <item android:offset="0.8" android:color="#FFF48A5A" />
+                        <item android:offset="1" android:color="#FFFFC48A" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <!-- the sun's glow, then the sun -->
+            <path android:pathData="M54,54 a16,16 0 1,1 0,32 a16,16 0 1,1 0,-32">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="radial" android:centerX="54" android:centerY="70" android:gradientRadius="16"
+                        android:startColor="#8CFFD9A0" android:endColor="#00FFD9A0" />
+                </aapt:attr>
+            </path>
+            <path android:pathData="M54,62.5 a6.5,6.5 0 1,1 0,13 a6.5,6.5 0 1,1 0,-13">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="radial" android:centerX="54" android:centerY="69" android:gradientRadius="6.5"
+                        android:startColor="#FFFFF6DC" android:endColor="#FFFFC266" />
+                </aapt:attr>
+            </path>
+            <!-- the hills -->
+            <path android:pathData="M37,73 C43,69.5 48,71.5 54,72.5 C60,73.5 65,70 71,71.5 V78 H37 Z" android:fillColor="#FF1A1530" />
+        </group>
+        <!-- the window frame and the ledge -->
+        <path android:pathData="M37,78 V49 A17,17 0 0,1 71,49 V78" android:strokeWidth="5" android:strokeLineJoin="round" android:fillColor="#00000000">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="30" android:startY="28" android:endX="78" android:endY="80"
+                    android:startColor="#FFFFFFFF" android:endColor="#FFC3CCFF" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M33.5,79.5 H74.5" android:strokeWidth="4.5" android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="30" android:startY="28" android:endX="78" android:endY="80"
+                    android:startColor="#FFFFFFFF" android:endColor="#FFC3CCFF" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

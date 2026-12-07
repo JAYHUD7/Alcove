@@ -1,0 +1,654 @@
+{
+  "_readme": "Emulator launch profiles. The first installed package in 'packages' is used. intent: action, component ('{pkg}/full.Class' or '{pkg}/.Relative'; omit to let Android pick within the package), data, type, extras (string/bool/number), flags (clear_task|clear_top|single_top|no_history|multiple_task). Placeholders: {file.path} {file.uri} {file.name} {file.base} {file.dir} {pkg} {core} {apk} {sdcard}. If the component can't start, a plain VIEW intent to the package is tried.",
+  "version": 2,
+  "emulators": [
+    {
+      "id": "retroarch",
+      "name": "RetroArch",
+      "packages": [
+        "com.retroarch",
+        "com.retroarch.aarch64",
+        "com.retroarch.ra32"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/com.retroarch.browser.retroactivity.RetroActivityFuture",
+        "extras": {
+          "ROM": "{file.path}",
+          "LIBRETRO": "/data/data/{pkg}/cores/{core}_libretro_android.so",
+          "CONFIGFILE": "{sdcard}/Android/data/{pkg}/files/retroarch.cfg",
+          "IME": "com.android.inputmethod.latin/.LatinIME",
+          "DATADIR": "/data/data/{pkg}",
+          "APK": "{apk}",
+          "SDCARD": "{sdcard}",
+          "EXTERNAL": "{sdcard}/Android/data/{pkg}/files"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "dolphin",
+      "name": "Dolphin",
+      "packages": [
+        "org.dolphinemu.dolphinemu",
+        "org.dolphinemu.dolphinemu.debug"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.dolphinemu.dolphinemu.ui.main.MainActivity",
+        "extras": {
+          "AutoStartFile": "{file.uri}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "dolphinmmjr",
+      "name": "Dolphin MMJR",
+      "packages": [
+        "org.dolphinemu.mmjr",
+        "org.mm.jr"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.dolphinemu.dolphinemu.ui.main.MainActivity",
+        "extras": {
+          "AutoStartFile": "{file.path}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "duckstation",
+      "name": "DuckStation",
+      "packages": [
+        "com.github.stenzek.duckstation"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/com.github.stenzek.duckstation.EmulationActivity",
+        "extras": {
+          "bootPath": "{file.uri}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "nethersx2",
+      "name": "NetherSX2 / AetherSX2",
+      "packages": [
+        "xyz.aethersx2.android",
+        "xyz.aethersx2.custom"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/xyz.aethersx2.android.EmulationActivity",
+        "extras": {
+          "bootPath": "{file.uri}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "armsx2",
+      "name": "ARMSX2",
+      "packages": [
+        "come.nanodata.armsx2",
+        "com.armsx2"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/com.armsx2.MainActivity",
+        "data": "{file.uri}",
+        "type": "application/octet-stream",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "ppsspp",
+      "name": "PPSSPP",
+      "packages": [
+        "org.ppsspp.ppssppgold",
+        "org.ppsspp.ppsspp"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.ppsspp.ppsspp.PpssppActivity",
+        "data": "{file.uri}",
+        "extras": {
+          "org.ppsspp.ppsspp.Shortcuts": "{file.uri}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "vita3k",
+      "name": "Vita3K",
+      "packages": [
+        "org.vita3k.emulator"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "melonds",
+      "name": "melonDS",
+      "packages": [
+        "me.magnum.melonds",
+        "me.magnum.melonds.nightly"
+      ],
+      "intent": {
+        "action": "me.magnum.melonds.LAUNCH_ROM",
+        "component": "{pkg}/me.magnum.melonds.ui.emulator.EmulatorActivity",
+        "extras": {
+          "uri": "{file.uri}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "drastic",
+      "name": "DraStic",
+      "packages": [
+        "com.dsemu.drastic"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/com.dsemu.drastic.DraSticActivity",
+        "extras": {
+          "GAMEPATH": "{file.path}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "azahar",
+      "name": "Azahar",
+      "packages": [
+        "org.azahar_emu.azahar",
+        "io.github.azahar_emu.azahar"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.citra.citra_emu.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "lime3ds",
+      "name": "Lime3DS",
+      "packages": [
+        "io.github.lime3ds.android"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/io.github.lime3ds.android.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "borked3ds",
+      "name": "Borked3DS",
+      "packages": [
+        "io.github.borked3ds.android"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/io.github.borked3ds.android.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "citrammj",
+      "name": "Citra MMJ",
+      "packages": [
+        "org.citra.emu"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/org.citra.emu.ui.EmulationActivity",
+        "extras": {
+          "GamePath": "{file.path}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "eden",
+      "name": "Eden",
+      "packages": [
+        "dev.eden.eden_emulator",
+        "dev.legacy.eden_emulator"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.yuzu.yuzu_emu.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "citron",
+      "name": "Citron",
+      "packages": [
+        "org.citron.citron_emu",
+        "org.citron.emu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.citron.citron_emu.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "sudachi",
+      "name": "Sudachi",
+      "packages": [
+        "org.sudachi.sudachi_emu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.sudachi.sudachi_emu.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "yuzu",
+      "name": "yuzu",
+      "packages": [
+        "org.yuzu.yuzu_emu",
+        "org.yuzu.yuzu_emu.ea"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.yuzu.yuzu_emu.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "strato",
+      "name": "Strato",
+      "packages": [
+        "org.stratoemu.strato",
+        "emu.skyline"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "cemu",
+      "name": "Cemu",
+      "packages": [
+        "info.cemu.cemu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "flycast",
+      "name": "Flycast",
+      "packages": [
+        "com.flycast.emulator"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/com.flycast.emulator.MainActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "redream",
+      "name": "Redream",
+      "packages": [
+        "io.recompiled.redream"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/io.recompiled.redream.MainActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "yabasanshiro",
+      "name": "Yaba Sanshiro 2",
+      "packages": [
+        "org.devmiyax.yabasanshioro2.pro",
+        "org.devmiyax.yabasanshioro2"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/org.uoyabause.android.Yabause",
+        "extras": {
+          "org.uoyabause.android.FileNameEx": "{file.path}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "mupen64plusfz",
+      "name": "Mupen64Plus FZ",
+      "packages": [
+        "org.mupen64plusae.v3.fzurita.pro",
+        "org.mupen64plusae.v3.fzurita"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/paulscode.android.mupen64plusae.SplashActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "pizzaboygba",
+      "name": "Pizza Boy GBA",
+      "packages": [
+        "it.dbtecno.pizzaboygbapro",
+        "it.dbtecno.pizzaboygba"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "pizzaboygbc",
+      "name": "Pizza Boy GBC",
+      "packages": [
+        "it.dbtecno.pizzaboypro",
+        "it.dbtecno.pizzaboy"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-nes",
+      "name": "NES.emu",
+      "packages": [
+        "com.explusalpha.NesEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-snes",
+      "name": "Snes9x EX+",
+      "packages": [
+        "com.explusalpha.Snes9xPlus"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-gba",
+      "name": "GBA.emu",
+      "packages": [
+        "com.explusalpha.GbaEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-gbc",
+      "name": "GBC.emu",
+      "packages": [
+        "com.explusalpha.GbcEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-md",
+      "name": "MD.emu",
+      "packages": [
+        "com.explusalpha.MdEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-pce",
+      "name": "PCE.emu",
+      "packages": [
+        "com.explusalpha.PceEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-ngp",
+      "name": "NGP.emu",
+      "packages": [
+        "com.explusalpha.NgpEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-msx",
+      "name": "MSX.emu",
+      "packages": [
+        "com.explusalpha.MsxEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-c64",
+      "name": "C64.emu",
+      "packages": [
+        "com.explusalpha.C64Emu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "emuex-lynx",
+      "name": "Lynx.emu",
+      "packages": [
+        "com.explusalpha.LynxEmu"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "winlator",
+      "name": "Winlator",
+      "packages": [
+        "com.winlator.cmod",
+        "com.winlator"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/{pkg}.XServerDisplayActivity",
+        "extras": {
+          "shortcut_path": "{file.path}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "myboy",
+      "name": "My Boy!",
+      "packages": [
+        "com.fastemulator.gba",
+        "com.fastemulator.gbafree"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/com.fastemulator.gba.EmulatorActivity",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "myoldboy",
+      "name": "My OldBoy!",
+      "packages": [
+        "com.fastemulator.gbc",
+        "com.fastemulator.gbcfree"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/com.fastemulator.gbc.EmulatorActivity",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "epsxe",
+      "name": "ePSXe",
+      "packages": [
+        "com.epsxe.ePSXe"
+      ],
+      "intent": {
+        "action": "android.intent.action.MAIN",
+        "component": "{pkg}/com.epsxe.ePSXe.ePSXe",
+        "extras": {
+          "com.epsxe.ePSXe.isoName": "{file.path}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    },
+    {
+      "id": "citra",
+      "name": "Citra",
+      "packages": [
+        "org.citra.citra_emu",
+        "org.citra.citra_emu.canary"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/org.citra.citra_emu.activities.EmulationActivity",
+        "data": "{file.uri}",
+        "flags": [
+          "clear_task",
+          "clear_top"
+        ]
+      }
+    },
+    {
+      "id": "mame4droid",
+      "name": "MAME4droid",
+      "packages": [
+        "com.seleuco.mame4d2024"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/com.seleuco.mame4droid.MAME4droid",
+        "data": "{file.uri}",
+        "extras": {
+          "cli_params": "-rompath '{file.dir}'"
+        }
+      }
+    },
+    {
+      "id": "mame4droid139",
+      "name": "MAME4droid (0.139)",
+      "packages": [
+        "com.seleuco.mame4droid"
+      ],
+      "intent": {
+        "action": "android.intent.action.VIEW",
+        "component": "{pkg}/com.seleuco.mame4droid.MAME4droid",
+        "data": "{file.uri}"
+      }
+    },
+    {
+      "id": "kenjinx",
+      "name": "Kenji-NX",
+      "packages": [
+        "org.kenjinx.android"
+      ],
+      "intent": {
+        "action": "org.kenjinx.android.LAUNCH_GAME",
+        "component": "{pkg}/org.kenjinx.android.MainActivity",
+        "extras": {
+          "bootPath": "{file.uri}"
+        },
+        "flags": [
+          "clear_task"
+        ]
+      }
+    }
+  ]
+}
