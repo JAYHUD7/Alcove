@@ -202,8 +202,13 @@ class OdinBridge(private val a: MainActivity) {
     /** Looks for a newer release → odinOnUpdate({state:'info', current, latest, newer, notes, apk…}). */
     @JavascriptInterface
     fun checkUpdate(force: Boolean) { Thread { val r = a.updater.check(force).put("state", "info"); a.js("window.odinOnUpdate && window.odinOnUpdate($r)") }.start() }
-    /** Download, verify and install the latest release → odinOnUpdate({state: downloading|verifying|installing|confirm|permission|error…}). */
-    @JavascriptInterface fun installUpdate() = a.updater.install()
+    /** Update: download + verify with progress, ask Android once if needed, then it installs during your next game
+     *  → odinOnUpdate({state: downloading|verifying|approve|armed|permission|cancelled|error}). */
+    @JavascriptInterface fun installUpdate() = a.updater.arm()
+    /** Done on the Ready screen: install the armed update now; Alcove reopens itself as the new version. */
+    @JavascriptInterface fun installNow() = a.updater.installNow()
+    /** Download + verify in the background so Update now is quick → odinOnUpdate({state:'ready'}). */
+    @JavascriptInterface fun prepareUpdate() = a.updater.prepare()
 
     // ================================================================ files, settings, system
 
@@ -242,6 +247,7 @@ class OdinBridge(private val a: MainActivity) {
         .put("refreshRate", a.refreshRate())
         .put("debug", debuggable)
         .put("freshInstall", a.isFreshInstall())
+        .put("updatedFrom", a.updater.updatedFrom ?: JSONObject.NULL)
         .toString()
 
     /** Setup finished: a fresh install doesn't run it again. */

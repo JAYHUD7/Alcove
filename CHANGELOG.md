@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+- **Updates that just happen.** Settings › System › Updates › Update plays Alcove's own update scene: the download
+  with a progress bar, a check that it's genuine, then **Ready**. Press Done and Alcove reloads into the new version
+  in a moment, with no Android screens, and welcomes you back. Leave it instead and it installs quietly during your
+  next game.
+- The very first in-app update asks Android once to let Alcove update itself. After that, there's nothing to
+  approve.
+- Play sessions survive Alcove being restarted while you play.
+
 ## 1.2.1
 
 - **Updating no longer asks which home app to use.** Updates now install through Android's own installer screen,

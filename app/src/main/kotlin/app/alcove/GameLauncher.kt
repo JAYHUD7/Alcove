@@ -151,23 +151,27 @@ class GameLauncher(private val activity: Activity, private val storage: UiStorag
 }
 
 /** Tracks the item that was launched so the session length can be recorded when Home comes back. */
-class Sessions(private val db: GameDb) {
-    private var id: String? = null
-    private var start = 0L
-    private var startWall = 0L
-
+/** The game you're playing, kept in prefs too: Alcove can be closed while you play (Android freeing memory, or a quiet
+ *  update installing), and the session still counts when you come back. */
+class Sessions(private val db: GameDb, private val prefs: android.content.SharedPreferences) {
     @Synchronized fun launched(itemId: String) {
         db.recordLaunch(itemId)
-        id = itemId; start = SystemClock.elapsedRealtime(); startWall = System.currentTimeMillis()
+        prefs.edit().putString("sessId", itemId).putLong("sessStart", SystemClock.elapsedRealtime()).putLong("sessWall", System.currentTimeMillis()).apply()
     }
+
+    /** A game is running (launched from Alcove and not back yet). */
+    val active: Boolean @Synchronized get() = prefs.getString("sessId", null) != null
 
     /** Returns true if a session was recorded. Sessions under 10 s (failed launches) or over 16 h are ignored. */
     @Synchronized fun returned(): Boolean {
-        val i = id ?: return false
-        id = null
-        val secs = (SystemClock.elapsedRealtime() - start) / 1000
+        val i = prefs.getString("sessId", null) ?: return false
+        val start = prefs.getLong("sessStart", 0); val wall = prefs.getLong("sessWall", 0)
+        prefs.edit().remove("sessId").remove("sessStart").remove("sessWall").apply()
+        val now = SystemClock.elapsedRealtime()
+        if (start <= 0 || start > now) return false   // the device restarted in between: no reliable length
+        val secs = (now - start) / 1000
         if (secs < 10 || secs > 16 * 3600) return false
-        db.addSession(i, startWall, secs)
+        db.addSession(i, wall, secs)
         return true
     }
 }

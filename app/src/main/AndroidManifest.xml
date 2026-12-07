@@ -4,7 +4,7 @@
 
     <!-- "All files access" so the UI can live in /sdcard/Alcove where you can edit it. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
-    <!-- Updates from GitHub Releases, installed from inside Alcove (Android asks you to confirm each one). -->
+    <!-- Updates from GitHub Releases, installed by Alcove itself (during your next game). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -62,12 +62,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Hands a verified update APK to Android's installer (one-time read grant, nothing else). -->
-        <provider
-            android:name=".UpdateProvider"
-            android:authorities="app.alcove.update"
-            android:exported="false"
-            android:grantUriPermissions="true" />
+        <!-- Reopens Alcove the moment an update you finished with Done has installed. -->
+        <receiver android:name=".UpdatedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Serves ROM files (read-only, configured folders only) to emulators as content:// URIs. -->
         <provider

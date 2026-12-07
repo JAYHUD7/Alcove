@@ -1373,3 +1373,54 @@ body.lowpower .ac-art { filter: none; }
 .up-notes li { margin: .35rem 0; }
 .up-notes b { color: var(--fg); font-weight: 650; }
 .up-notes code { font-size: .95em; background: rgba(255,255,255,.08); padding: .05rem .35rem; border-radius: .3rem; }
+.up-quiet { display: flex; gap: .7rem; align-items: flex-start; color: var(--fg); }
+.up-quiet .ic { width: 1.3rem; height: 1.3rem; flex: none; margin-top: .15rem; color: #a9b8ff; }
+.up-link { color: #a9b8ff; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+
+/* the update scene: the window mark breathing in the dark, one bar, then black before Alcove restarts */
+.up, .ur { transition: opacity 500ms var(--ease); }
+.ur { position: absolute; inset: 0; background: #07080b; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0; pointer-events: none; }
+.ov.running .ur { opacity: 1; pointer-events: auto; }
+.ov.running .up { opacity: 0; }
+.ov.running .ov-close { display: none; }
+.ur-glow { position: absolute; left: 50%; top: 42%; width: 70rem; height: 50rem; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255,176,120,.15), rgba(150,140,255,.07) 45%, rgba(150,140,255,.025) 75%, rgba(0,0,0,0)); animation: urBreathe 3.2s ease-in-out infinite; }
+@keyframes urBreathe { 50% { transform: translate(-50%, -50%) scale(1.08); opacity: .75; } }
+.ur-mark { position: relative; width: 11rem; height: 11rem; display: grid; place-items: center; margin-bottom: 2.6rem; }
+.ur-mark > div svg { width: 7.4rem; height: 7.4rem; filter: drop-shadow(0 0 2.4rem rgba(255,170,110,.35)); }
+.ov.running .ur-mark > div { animation: urFloat 2.8s ease-in-out infinite; }
+@keyframes urFloat { 50% { transform: translateY(-.5rem); } }
+.ur-ring { position: absolute; inset: 0; border-radius: 50%; border: .18rem solid rgba(255,255,255,.08); border-top-color: rgba(255,200,150,.85);
+  animation: spin 1.6s linear infinite; }
+.ur h2 { position: relative; font-size: 2.6rem; font-weight: 800; letter-spacing: -.03em; }
+.ur-ver { position: relative; margin-top: .5rem; color: var(--dim); font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.ur-bar { position: relative; width: 38rem; height: .5rem; margin-top: 2.6rem; border-radius: 1rem; background: rgba(255,255,255,.1); overflow: hidden; }
+.ur-bar > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: linear-gradient(90deg, #ffd7a8, #fff); transition: width 300ms var(--ease); }
+.ur-bar > i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); transform: translateX(-100%); animation: urSheen 1.4s ease-in-out infinite; }
+@keyframes urSheen { to { transform: translateX(100%); } }
+.ur.indet .ur-bar > i { background: linear-gradient(90deg, #ffd7a8, #fff, #c9c2ff); }
+.ur-row { position: relative; width: 38rem; display: flex; justify-content: space-between; margin-top: .9rem; font-size: 1.02rem; color: var(--dim); font-variant-numeric: tabular-nums; }
+.ur-pct { color: var(--fg); font-weight: 700; }
+.ur-black { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 600ms cubic-bezier(.4,0,.2,1); }
+.ur.out .ur-black { opacity: 1; }
+/* after the restart */
+.uw { position: absolute; inset: 0; background: #07080b; display: flex; flex-direction: column; align-items: center; justify-content: center; animation: uwOut 600ms var(--ease) 2000ms forwards; }
+.uw > * { position: relative; }
+.uw .ur-glow { position: absolute; }
+.uw-mark { animation: uwIn 1100ms var(--spring-soft) both; }
+.uw-mark .ur-ring { animation: none; border-color: rgba(255,200,150,.5); opacity: 0; animation: uwRing 1200ms var(--ease) 200ms both; }
+@keyframes uwIn { from { transform: scale(.8); opacity: 0; filter: brightness(2); } }
+@keyframes uwRing { from { transform: scale(.7); opacity: .9; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes uwOut { to { opacity: 0; } }
+.uw small, .uw h2, .uw .ur-ver { animation: rise 800ms var(--spring-soft) both; }
+.uw small { animation-delay: 250ms; } .uw h2 { animation-delay: 320ms; font-size: 3rem; font-weight: 800; letter-spacing: -.03em; margin-top: .4rem; } .uw .ur-ver { animation-delay: 400ms; }
+/* Ready: the ring settles into a full gold circle, the bar turns gold, and Done appears */
+.ur-done { position: relative; margin-top: 2.4rem; opacity: 0; transform: translateY(.8rem); pointer-events: none; transition: opacity 400ms var(--ease) 200ms, transform 600ms var(--spring-soft) 200ms; }
+.ur.ready .ur-done { opacity: 1; transform: none; pointer-events: auto; }
+.ur.ready .ur-ring { animation: none; border-color: rgba(242,200,107,.85); box-shadow: 0 0 2.4rem rgba(242,200,107,.25); transition: border-color 500ms var(--ease), box-shadow 500ms var(--ease); }
+.ur.ready .ur-bar > i { background: var(--gold); }
+.ur.ready .ur-bar > i::after { animation: none; }
+.ur.ready .ur-mark > div { animation: none; }
+.ur.ready .ur-step { color: var(--fg); }
+.ur-step { max-width: 32rem; line-height: 1.45; }
+.ur.ready .ur-row { justify-content: center; text-align: center; }

@@ -97,11 +97,12 @@ game with new unlocks shows a trophy card. Achievements themselves unlock in the
 **Profile** (Select): total play time, games played and completed, a 26-week activity grid, time per system,
 most played games and recent badges. It works without an account. Mark any game as completed from its Options.
 
-**Updates:** Settings › System › Updates checks this repo's latest GitHub release (`api.github.com`, no account) and
-installs it in place: the APK must match GitHub's SHA-256 digest and be signed with the same key as the installed Alcove,
-then Android's own installer screen does the install (it stays in front while Alcove is replaced, so Android never
-asks which home app to use). Alcove checks on its own a few times a day and says so once per new version
-(switch it off in Settings › System).
+**Updates:** Settings › System › Updates checks this repo's latest GitHub release (`api.github.com`, no account).
+Update downloads it (progress bar), checks the SHA-256 digest GitHub lists and that it's signed with the same key as
+the installed Alcove, then shows Ready. Done installs it with a PackageInstaller session (no prompts: Alcove is its own
+installer of record after the first time, which uses Android 14+ pre-approval) and `UpdatedReceiver` reopens Alcove
+the moment it's in; as the home app it may start itself from the background. Left alone, it installs ~20 s into your
+next game instead, behind the game. Automatic checks can be switched off in Settings › System.
 
 **Games without box art** get a case of their own: the system's colour band and logo, the year and the title.
 
@@ -156,8 +157,8 @@ app/src/main/kotlin/app/alcove/
   ImageResizer.kt    on-demand resized images
   GameDb.kt          SQLite: games, info, media, play stats, overrides
   RetroAchievements.kt  sign-in, ROM hashing and matching, progress, per-game achievements (cached)
-  Updater.kt         in-app updates from GitHub Releases (check, download, verify, hand to the installer)
-  UpdateProvider.kt  serves the verified update APK to Android's installer (one-time read grant)
+  Updater.kt         in-app updates from GitHub Releases (check, download, verify, pre-approve, install)
+  UpdatedReceiver.kt reopens Alcove right after an update you finished with Done
 app/src/main/assets/ui/   index.html, style.css, app.js, platforms.json, emulators.json, fonts/, logos/
 tools/build_art_index.py  builds the TheGamesDB index
 ```

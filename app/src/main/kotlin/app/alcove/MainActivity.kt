@@ -102,7 +102,7 @@ class MainActivity : Activity() {
         library = Library(this, storage, db)
         apps.library = library
         launcher = GameLauncher(this, storage, apps, library, db)
-        sessions = Sessions(db)
+        sessions = Sessions(db, getSharedPreferences(PREFS, MODE_PRIVATE))
         secrets = Secrets(this)
         device = DeviceInfo(this, library)
         ra = RetroAchievements(secrets, cacheDir, library)
@@ -156,6 +156,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        main.removeCallbacks(installUpdate); resumedNow = true
         webView?.onResume(); webView?.resumeTimers()
         goImmersive()
         if (held && !lowPower) setMode(fastMode)   // setup is holding the fast rate: back to it straight away
@@ -170,8 +171,20 @@ class MainActivity : Activity() {
         startWatcher()
     }
 
+    /** An update you chose installs ~20 s into the next game you start from Alcove: the game stays on screen while
+     *  Alcove is replaced, so Android never has to show another home screen (and emulators have finished reading
+     *  their game files through Alcove by then). */
+    private val installUpdate = Runnable { if (sessions.active && !resumedNow) updater.installArmed() }
+    private var resumedNow = false
+
+    override fun onStop() {
+        super.onStop()
+        if (sessions.active && updater.armed != null) main.postDelayed(installUpdate, 20_000)
+    }
+
     override fun onPause() {
         super.onPause()
+        resumedNow = false
         webView?.onPause(); webView?.pauseTimers()   // zero CPU while you're in a game
         main.removeCallbacks(slowDown); setMode(slowMode)
         stopWatcher()
