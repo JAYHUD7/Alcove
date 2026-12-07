@@ -51,6 +51,7 @@ class Updater(private val a: MainActivity) {
     private val cache = File(dir, "latest.json")
     private val prefs = a.getSharedPreferences("odin", Context.MODE_PRIVATE)
     @Volatile private var busy = false
+    @Volatile private var fromDoneNow = false   // the install in flight was started by Done (you're looking at Alcove)
 
     val current: String get() = runCatching { a.packageManager.getPackageInfo(a.packageName, 0).versionName }.getOrNull() ?: "0"
 
@@ -89,6 +90,9 @@ class Updater(private val a: MainActivity) {
         if (last != null && last != now) disarm()
         last?.takeIf { it != now && newer(now, it) }
     }
+
+    /** A message about an update that couldn't install while you played (shown once when you're back). */
+    fun takeNote(): String? = prefs.getString("updNote", null)?.also { prefs.edit().remove("updNote").apply() }
 
     /** {version, path, session?} of a verified update waiting for your next game, else null. */
     val armed: JSONObject? get() = prefs.getString("updArmed", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -138,7 +142,7 @@ class Updater(private val a: MainActivity) {
                 val rec = JSONObject().put("version", version).put("path", file.path)
                 if (ownUpdater() || Build.VERSION.SDK_INT < 34) {
                     prefs.edit().putString("updArmed", rec.toString()).apply()
-                    busy = false; emit(JSONObject().put("state", "armed").put("version", version))
+                    busy = false; Log.i("Alcove", "update $version armed"); emit(JSONObject().put("state", "armed").put("version", version))
                 } else preapprove(file, rec)
             } catch (e: Exception) { fail("Something went wrong: ${e.message ?: e.javaClass.simpleName}") }
         }.apply { name = "updater" }.start()
@@ -164,20 +168,20 @@ class Updater(private val a: MainActivity) {
 
     /** Done on the Ready screen: install now and reopen as soon as it's in (UpdatedReceiver). */
     fun installNow() {
-        if (armed == null) return
+        if (armed == null) { Log.w("Alcove", "Done pressed but nothing is armed"); return fail("The downloaded update went missing. Press Update to get it again.") }
         prefs.edit().putBoolean("reloadAfterUpdate", true).commit()
-        installArmed()
+        installArmed(fromDone = true)
     }
 
     /** Called while a game started from Alcove has been on screen for a while (MainActivity.onStop), or by installNow. */
-    fun installArmed() {
+    fun installArmed(fromDone: Boolean = false) {
         val r = armed ?: return
-        if (busy) return
-        busy = true
+        if (busy) { Log.w("Alcove", "update busy; install skipped"); if (fromDone) fail("Alcove is still busy with the update. Try Done again in a moment."); return }
+        busy = true; fromDoneNow = fromDone
         Thread {
             runCatching {
                 val apk = File(r.optString("path"))
-                if (!sameSigner(apk)) { disarm(); busy = false; return@Thread }
+                if (!sameSigner(apk)) { disarm(); busy = false; if (fromDone) fail("The update didn’t pass the check, so it wasn’t installed. Press Update to try again."); return@Thread }
                 val installer = a.packageManager.packageInstaller
                 val id = r.optInt("session", -1).takeIf { it > 0 && installer.getSessionInfo(it) != null } ?: run {
                     val nid = installer.createSession(params(apk))
@@ -185,9 +189,12 @@ class Updater(private val a: MainActivity) {
                     nid
                 }
                 listen()
-                Log.i("Alcove", "installing ${r.optString("version")} behind the game")
+                Log.i("Alcove", "installing ${r.optString("version")}" + if (fromDone) " now (Done)" else " behind the game")
                 installer.openSession(id).use { s -> s.commit(statusSender(id)) }   // on success Android replaces us; the game stays in front
-            }.onFailure { busy = false; Log.w("Alcove", "update install failed", it) }
+            }.onFailure {
+                busy = false; Log.w("Alcove", "update install failed", it)
+                if (fromDone) { prefs.edit().remove("reloadAfterUpdate").apply(); fail("Android couldn’t start the install: ${it.message ?: it.javaClass.simpleName}") }
+            }
         }.apply { name = "updater-install" }.start()
     }
 
@@ -223,14 +230,20 @@ class Updater(private val a: MainActivity) {
                         busy = false; emit(JSONObject().put("state", if (st == PackageInstaller.STATUS_FAILURE_ABORTED) "cancelled" else "error")
                             .put("message", i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android didn’t approve the update."))
                     }
+                    st == PackageInstaller.STATUS_PENDING_USER_ACTION && fromDoneNow -> {
+                        // you pressed Done and Android still wants to ask: you're right here, so show it; Alcove reopens after
+                        @Suppress("DEPRECATION") i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { runCatching { a.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                        Log.i("Alcove", "update needs Android's confirmation; showing it")
+                    }
                     st == PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                         // never pop Android's question up over a game: drop it; pressing Update asks properly next time
                         busy = false; disarm(); prefs.edit().remove("reloadAfterUpdate").apply()
+                        prefs.edit().putString("updNote", "The update needs your OK, so it didn’t install during your game. Open Settings › System › Updates and press Update.").apply()
                         runCatching { a.packageManager.packageInstaller.abandonSession(i.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)) }
                         Log.w("Alcove", "update needed approval during a game; disarmed")
                     }
                     st != PackageInstaller.STATUS_SUCCESS -> {
-                        busy = false; prefs.edit().remove("reloadAfterUpdate").apply()
+                        busy = false; fromDoneNow = false; prefs.edit().remove("reloadAfterUpdate").apply()
                         Log.w("Alcove", "update failed: $st ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
                         emit(JSONObject().put("state", "error").put("message", i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android couldn’t install the update."))
                     }
@@ -243,8 +256,13 @@ class Updater(private val a: MainActivity) {
 
     // ------------------------------------------------------------------ download + verify
 
-    /** Download (or reuse an earlier download) and verify. Progress goes to the UI unless quiet. */
-    private fun obtain(info: JSONObject, quiet: Boolean): File? {
+    private val fetchLock = Any()
+
+    /** Download (or reuse an earlier download) and verify. Progress goes to the UI unless quiet. One at a time: the
+     *  background download and Update never write the same file together (that once lost a verified update). */
+    private fun obtain(info: JSONObject, quiet: Boolean): File? = synchronized(fetchLock) { obtainLocked(info, quiet) }
+
+    private fun obtainLocked(info: JSONObject, quiet: Boolean): File? {
         val apk = info.optJSONObject("apk") ?: run { if (!quiet) fail("This release has no APK attached."); return null }
         val file = File(dir, "Alcove-${info.optString("latest")}.apk")
         val want = apk.optString("sha256").lowercase()

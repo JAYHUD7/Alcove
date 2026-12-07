@@ -1787,7 +1787,12 @@
         const buttons = () => [...act.querySelectorAll('.btn')];
         const working = () => /downloading|verifying|approve|reloading/.test(state);
         // Done: Alcove installs it now and reopens itself as the new version: the scene settles, then fades to black
-        function reload() { if (state !== 'armed') return popOverlay(); state = 'reloading'; haptic('click'); paint(); setTimeout(() => run.classList.add('out'), 350); setTimeout(() => call('installNow'), 900); }
+        function reload() {
+          if (state !== 'armed') return popOverlay();
+          state = 'reloading'; haptic('click'); paint(); setTimeout(() => run.classList.add('out'), 350); setTimeout(() => call('installNow'), 900);
+          // safety: if Alcove is still here long after the swap should have happened, come back out of the black
+          clearTimeout(reload.t); reload.t = setTimeout(() => { if (state === 'reloading' && cur) cur.set({ state: 'error', message: 'The update didn’t install. Press Update to try again.' }); }, 20000);
+        }
         function paint() {
           const i = info || {};
           const running = working() || (state === 'armed' && pressed);
@@ -1826,10 +1831,10 @@
         cur = { el, hints: [['a', 'Select'], ['b', 'Close']], paint,
           onResume: () => { if (state === 'permission') go(); },
           set(o) {
-            if (o.state === 'info') { info = o; if (state === 'checking' || state === 'info') state = armedFor() ? 'armed' : 'info'; }
+            if (o.state === 'info') { info = o; if (/checking|info|error|cancelled/.test(state) && !pressed) state = armedFor() ? 'armed' : 'info'; }
             else if (o.state === 'downloading') { state = 'downloading'; prog = o.total ? o.done / o.total : 0; }
             else if (o.state === 'armed') { state = 'armed'; if (info) info.armed = o.version || info.latest; Sound.play('select'); call('haptic', 'heavy'); Settings.repaint(); }
-            else { state = o.state; msg = o.message || ''; if (state === 'error') { Sound.play('error'); pressed = false; run.classList.remove('out'); } }
+            else { state = o.state; msg = o.message || ''; if (state === 'error') { Sound.play('error'); pressed = false; clearTimeout(reload.t); run.classList.remove('out'); } }
             paint();
           },
           onClose: () => { cur = null; },
@@ -1842,7 +1847,7 @@
             else if (b === 'b') popOverlay();
           } };
         pushOverlay(cur); paint();
-        if (!info) U.check(false);
+        U.check(true);   // always ask GitHub fresh here (the background check keeps an answer for a few hours)
       },
     };
     window.odinOnUpdate = o => {
@@ -2585,6 +2590,7 @@
     S.info = parse(call('getInfo'), S.info) || S.info;
     const back = document.body.classList.contains('launching');
     if (played) { reload(); RA.afterPlay(); }
+    { const note = call('updateNote'); if (note) setTimeout(() => toast(note, 5200), 1200); }   // an update couldn't install during the game
     if (back) Return.play();
     else $('#launch').classList.remove('on');
     const o = top(); if (o && o.onResume) o.onResume();

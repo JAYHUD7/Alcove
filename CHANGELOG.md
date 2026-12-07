@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2
+
+- **Updates fixed:** Done now reliably reloads into the new version. Two bugs could leave the screen black: the
+  background download and Update could write the same file at once, and Alcove lacked Android's permission to update
+  itself without a prompt (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`).
+- If Android still wants to ask, Alcove shows the question when you pressed Done, and never during a game (it tells
+  you afterwards instead). The update screen never stays black: it fades back in and says what happened.
+- The Updates screen always asks GitHub fresh.
+
 ## 1.3.1
 
 - **Signing back in to RetroAchievements is pre-filled.** Alcove remembers your username (not your key) in the

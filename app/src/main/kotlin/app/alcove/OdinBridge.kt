@@ -207,6 +207,8 @@ class OdinBridge(private val a: MainActivity) {
     @JavascriptInterface fun installUpdate() = a.updater.arm()
     /** Done on the Ready screen: install the armed update now; Alcove reopens itself as the new version. */
     @JavascriptInterface fun installNow() = a.updater.installNow()
+    /** A one-time message about an update that couldn't install during a game, or null. */
+    @JavascriptInterface fun updateNote(): String? = a.updater.takeNote()
     /** Download + verify in the background so Update now is quick → odinOnUpdate({state:'ready'}). */
     @JavascriptInterface fun prepareUpdate() = a.updater.prepare()
 
