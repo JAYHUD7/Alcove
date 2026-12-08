@@ -75,6 +75,10 @@ class MainActivity : Activity() {
         private set
     lateinit var db: GameDb
         private set
+    lateinit var backup: Backup
+        private set
+    lateinit var saves: SaveBackup
+        private set
     lateinit var sessions: Sessions
         private set
     lateinit var secrets: Secrets
@@ -98,9 +102,11 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         storage = UiStorage(this)
         db = GameDb(this)
+        backup = Backup(db, storage)
         apps = AppRepository(this, storage, db)
         library = Library(this, storage, db)
         apps.library = library
+        saves = SaveBackup(storage, library)
         launcher = GameLauncher(this, storage, apps, library, db)
         sessions = Sessions(db, getSharedPreferences(PREFS, MODE_PRIVATE))
         secrets = Secrets(this)
@@ -131,6 +137,7 @@ class MainActivity : Activity() {
         }
 
         storage.ensureFiles()
+        backup.restoreIfFresh()   // reinstalled or data cleared: favourites, play time and choices come back
         createWebView()
         reloadUi(showToast = false)
         registerPackageReceiver()
@@ -169,6 +176,7 @@ class MainActivity : Activity() {
             js("window.odinOnResume && window.odinOnResume($played)")
         }
         startWatcher()
+        main.removeCallbacks(autoSaves); main.postDelayed(autoSaves, 45_000)
     }
 
     /** An update you chose installs ~20 s into the next game you start from Alcove: the game stays on screen while
@@ -188,6 +196,9 @@ class MainActivity : Activity() {
         webView?.onPause(); webView?.pauseTimers()   // zero CPU while you're in a game
         main.removeCallbacks(slowDown); setMode(slowMode)
         stopWatcher()
+        main.removeCallbacks(backupNow); Thread { backup.save() }.start()
+        main.removeCallbacks(autoSaves)   // leaving (usually into a game): keep the backup current
+
         stickDir = null; main.removeCallbacks(stickRepeat)
         padDir = null; main.removeCallbacks(padRepeat)
     }
@@ -618,6 +629,25 @@ class MainActivity : Activity() {
         return storage.urlFor(out)
     }
 
+    // ------------------------------------------------------------------ backup
+
+    private val backupNow = Runnable { Thread { backup.save() }.start() }
+
+    /** Weekly save backup (Settings › System › Save backups): a little while after you come back, if it's been a week. */
+    private val autoSaves = Runnable {
+        val on = storage.readJson(UiStorage.SETTINGS)?.optBoolean("autoSaveBackup", true) ?: true
+        if (!on || saves.busy || !storage.hasAllFilesAccess() || !getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("setupDone", false)) return@Runnable
+        if (System.currentTimeMillis() - saves.lastBackupAt() < 7 * 86_400_000L) return@Runnable
+        val states = storage.readJson(UiStorage.SETTINGS)?.optBoolean("backupStates", false) ?: false
+        Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            val r = saves.backup(states) { _, _ -> }
+            if (r.optBoolean("ok")) js("window.odinOnSaveBackup && window.odinOnSaveBackup(${JSONObject.quote(r.toString())}, true)")
+        }.apply { name = "save-backup" }.start()
+    }
+    /** Something you chose changed (a favourite, a rename, an emulator): save the backup once things go quiet. */
+    fun backupSoon() { main.removeCallbacks(backupNow); main.postDelayed(backupNow, 3000) }
+
     // ------------------------------------------------------------------ library
 
     @Volatile private var scanBusy = false
@@ -638,6 +668,7 @@ class MainActivity : Activity() {
                     js("window.odinOnFoldersChanged && window.odinOnFoldersChanged(${org.json.JSONArray(folders)})")
                 }
                 library.pruneFolders()?.let { js("window.odinOnFoldersChanged && window.odinOnFoldersChanged(${org.json.JSONArray(it)})") }
+                backup.restoreIfFresh()   // file access was only just granted (first run after a reinstall)
                 apps.invalidate()
                 val n = runCatching {
                     library.scan { found, dir -> js("window.odinOnScanProgress && window.odinOnScanProgress($found, ${JSONObject.quote(dir)})") }

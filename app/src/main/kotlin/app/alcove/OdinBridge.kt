@@ -82,14 +82,52 @@ class OdinBridge(private val a: MainActivity) {
 
     // ================================================================ per-item data
 
-    @JavascriptInterface fun setFlag(id: String, flag: String, on: Boolean) = db.setFlag(id, flag, on)
-    @JavascriptInterface fun setTags(id: String, json: String) = db.setTags(id, runCatching { JSONArray(json).strings() }.getOrDefault(emptyList()))
-    @JavascriptInterface fun clearHistory(id: String) = db.clearHistory(id)
+    @JavascriptInterface fun setFlag(id: String, flag: String, on: Boolean) { db.setFlag(id, flag, on); a.backupSoon() }
+    @JavascriptInterface fun setTags(id: String, json: String) { db.setTags(id, runCatching { JSONArray(json).strings() }.getOrDefault(emptyList())); a.backupSoon() }
+    @JavascriptInterface fun clearHistory(id: String) { db.clearHistory(id); a.backupSoon() }
 
     /** field: emulator | platform (move an app to another shelf) | title. Empty value clears it. */
     @JavascriptInterface fun setOverride(id: String, field: String, value: String) {
         db.setOverride(id, field, value)
         if (field == "platform") apps.invalidate()
+        a.backupSoon()
+    }
+
+    // ================================================================ backup
+
+    /** {saved: ms (0 = none yet), path} */
+    @JavascriptInterface fun getBackup(): String =
+        JSONObject().put("saved", a.backup.savedAt()).put("path", "Alcove › data › backup.json").toString()
+    /** Save now; returns the new {saved,…}. */
+    @JavascriptInterface fun backupNow(): String { a.backup.save(); return getBackup() }
+    /** Merge the backup into what you have; returns how many games and apps it brought back. */
+    @JavascriptInterface fun restoreBackup(): Int = a.backup.restore()
+
+    // ================================================================ save backups (emulator saves → Alcove/Backups/*.zip)
+
+    /** {busy, last, sources:[{name,files,bytes}], backups:[{name,bytes,date,files}]}. Walks the save folders: takes a moment. */
+    @JavascriptInterface fun getSaveBackups(states: Boolean): String = JSONObject().put("busy", a.saves.busy).put("last", a.saves.lastBackupAt())
+        .put("sources", a.saves.sources(states)).put("backups", a.saves.listJson()).toString()
+    /** Starts a backup. Progress → odinOnSaveProgress(done,total); done → odinOnSaveBackup(json, auto=false). */
+    @JavascriptInterface fun backupSaves(states: Boolean) {
+        Thread {
+            val r = a.saves.backup(states) { d, t -> a.js("window.odinOnSaveProgress && window.odinOnSaveProgress($d,$t)") }
+            a.js("window.odinOnSaveBackup && window.odinOnSaveBackup(${JSONObject.quote(r.toString())}, false)")
+        }.apply { name = "save-backup" }.start()
+    }
+    /** replace=false: only missing files. Done → odinOnSaveRestore(json). */
+    @JavascriptInterface fun restoreSaves(name: String, replace: Boolean) {
+        Thread {
+            val r = a.saves.restore(name, replace) { d, t -> a.js("window.odinOnSaveProgress && window.odinOnSaveProgress($d,$t)") }
+            a.js("window.odinOnSaveRestore && window.odinOnSaveRestore(${JSONObject.quote(r.toString())})")
+        }.apply { this.name = "save-restore" }.start()
+    }
+    @JavascriptInterface fun deleteSaveBackup(name: String): Boolean = a.saves.delete(name)
+
+    /** The session that just ended: {id, seconds}, or "" (read once). */
+    @JavascriptInterface fun takeLastSession(): String {
+        val l = a.sessions.last ?: return ""; a.sessions.last = null
+        return JSONObject().put("id", l.first).put("seconds", l.second).toString()
     }
 
     /** Last 14 days of play time in seconds per day (oldest first). */

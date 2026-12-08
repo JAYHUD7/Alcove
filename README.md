@@ -46,9 +46,9 @@ automatically. If several devices are connected, set `ADB_SERIAL`.
 | A | Play (apps open instantly) |
 | B | Back |
 | X, or hold on touch | Options: favorite, details, open emulator, play with…, port of…, cover, rename, hide, uninstall (apps) |
-| Y | Search |
+| Y | Surprise me on Home (a reel of your games stops on one to play); Search everywhere else |
 | L1 / R1 | Home · Systems · Achievements (when signed in) · Apps · Search |
-| L2 / R2 | Jump a letter in A–Z lists (a big letter shows where you are), a page in play-order lists |
+| L2 / R2 | On Home: All · Continue · Favorites · New. In lists you open: jump a letter in A–Z lists (a big letter shows where you are), a page in play-order lists |
 | Start | Settings |
 | Select | Profile: play time, activity, completed games |
 | R3 | Game details |
@@ -72,8 +72,25 @@ chips, under 4 GB of memory, or while Battery Saver is on.
 
 **Launching:** the selected cover opens into the game's art, its logo settles, and the screen
 fades to black. Android's own app-opening animation and icon splash are switched off, so the game
-appears straight out of the black. Coming back plays it in reverse: the art rises out of black and
-closes into the cover you launched while home settles in around it. Any button skips it.
+appears straight out of the black. Coming back goes straight to home, with no animation.
+
+**Sorting:** Settings › Library › Sort games, or Options › Sort games: Automatic (Home by last played, systems
+A–Z), A–Z, Most played or Newest.
+
+**Multi-disc games** (`… (Disc 1)`, `… (Disc 2)` without an `.m3u`) are one game. It starts the disc you played last;
+Options › Choose disc picks another. Play time counts all discs.
+
+**Backups:** favourites, play time, hidden games, renames and emulator choices (which live in the app's private
+database) are copied to `/sdcard/Alcove/data/backup.json` a moment after they change, and come back by themselves
+after a reinstall or Clear data (Settings › System › Backup). **Save backups** zip your emulator saves (RetroArch,
+PPSSPP, DuckStation, Dolphin, DraStic, melonDS, 3DS, Vita3K, Flycast, ScummVM folders on shared storage, plus save
+files next to your games and Alcove's settings) into `/sdcard/Alcove/Backups/Saves <date>.zip`, weekly and on demand,
+keeping the newest five. Restore puts back only missing saves, or everything (your current saves are zipped first).
+Saves inside `Android/data` can't be read by any app since Android 11, so emulators that keep them there (ARMSX2,
+recent Dolphin builds and others) aren't covered; use their own export.
+
+**Session summary:** coming back from a game played for 5 minutes or more shows how long you played (Settings ›
+System; on by default).
 
 **Scrolling:** hold a direction and it speeds up the longer you hold (d-pad and stick alike).
 

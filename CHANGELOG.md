@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0
+
+- **Surprise me:** press Y on Home (or the button next to Play and Options, or Search › Surprise me) and a reel of
+  your games spins and slows to a stop on one, favouring games you haven't played lately. A plays it, Y spins again.
+- **Home filters in every layout:** All · Continue · Favorites · New under the tabs, switched with L2 / R2 or a tap.
+  New lists games added in the last month that you haven't played yet.
+- **Sort games:** Automatic, A–Z, Most played or Newest (Settings › Library, or Options on any game). Letter jumps
+  follow A–Z.
+- **Multi-disc games are one game,** starting the disc you played last. Options › Choose disc picks another.
+- **Backup:** favourites, play time, hidden games, renames and emulator choices are saved to
+  `Alcove/data/backup.json` and come back by themselves after a reinstall. Settings › System › Backup.
+- **Save backups:** your emulator saves, zipped into `Alcove/Backups` every week or on demand (newest five kept),
+  with a safe restore. Saves inside Android › data can't be reached by any app and aren't included.
+- **Session summary:** a note of how long you played when you come back (5 minutes or more; can be turned off).
+- Coming back from a game goes straight to home, with no closing animation.
+
 ## 1.3.2
 
 - **Updates fixed:** Done now reliably reloads into the new version. Two bugs could leave the screen black: the

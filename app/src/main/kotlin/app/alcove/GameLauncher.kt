@@ -159,6 +159,9 @@ class Sessions(private val db: GameDb, private val prefs: android.content.Shared
         prefs.edit().putString("sessId", itemId).putLong("sessStart", SystemClock.elapsedRealtime()).putLong("sessWall", System.currentTimeMillis()).apply()
     }
 
+    /** The session that just ended (item id, seconds), for the "you played…" note. Read once. */
+    @Volatile var last: Pair<String, Long>? = null
+
     /** A game is running (launched from Alcove and not back yet). */
     val active: Boolean @Synchronized get() = prefs.getString("sessId", null) != null
 
@@ -172,6 +175,7 @@ class Sessions(private val db: GameDb, private val prefs: android.content.Shared
         val secs = (now - start) / 1000
         if (secs < 10 || secs > 16 * 3600) return false
         db.addSession(i, wall, secs)
+        last = i to secs
         return true
     }
 }

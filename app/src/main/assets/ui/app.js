@@ -59,6 +59,9 @@
     close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
     trophy: '<path d="M8 4h8v5.5a4 4 0 0 1-8 0z"/><path d="M8 6H5.5a2.5 2.5 0 0 0 2.6 3.6M16 6h2.5a2.5 2.5 0 0 1-2.6 3.6M12 13.5V17M8.5 20.5h7l-.7-3.5H9.2z"/>',
     user: '<circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>',
+    sort: '<path d="M7 5v14M3.5 15.5 7 19l3.5-3.5M13 7h7.5M13 12h5.5M13 17h3.5"/>',
+    dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.6" cy="8.6" r="1.1" fill="currentColor"/><circle cx="15.4" cy="15.4" r="1.1" fill="currentColor"/><circle cx="12" cy="12" r="1.1" fill="currentColor"/><circle cx="15.4" cy="8.6" r="1.1" fill="currentColor"/><circle cx="8.6" cy="15.4" r="1.1" fill="currentColor"/>',
+    save: '<path d="M5 4.5h11l3.5 3.5v11.5H5z"/><path d="M8.5 4.5v4.5h6V4.5M8.5 19.5v-5.5h7v5.5"/>',
     grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
   };
   const ic = (name, cls = 'ic') => h('i', { class: cls, html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>` });
@@ -220,7 +223,7 @@
   const DEFAULTS = {
     v: 7, onboarded: false, launchScreen: true, layout: 'covers', uiSize: 1.15, appIconSize: 'm', background: 'art', artBackground: true, haptics: true, sounds: true, soundStyle: 'soft', swapAB: false, reduceMotion: false, lowPower: 'auto',
     romFolders: [], ignoredFolders: [], autoScan: true, autoScrape: true, scrapeKinds: ['boxart', 'logo', 'snap', 'hero', 'grid', 'fanart'],
-    hidePortRoms: true, hideDupes: true, portLinks: {}, platformEmulator: {}, hiddenPlatforms: ['apps'], drivers: [],
+    hidePortRoms: true, hideDupes: true, sort: 'auto', autoSaveBackup: true, backupStates: false, sessionNote: true, portLinks: {}, platformEmulator: {}, hiddenPlatforms: ['apps'], drivers: [],
   };
   const S = { settings: { ...DEFAULTS }, platforms: [], pmap: {}, items: [], byId: new Map(), emus: {}, info: {}, secrets: {}, status: null, busy: '' };
   function loadSettings() {
@@ -293,7 +296,7 @@
       it.sortKey = it.title.toLowerCase().replace(/^(the|a|an) /, '');
       return it;
     });
-    linkPorts(); findDupes();
+    linkPorts(); findDiscs(); findDupes();
     S.byId = new Map(S.items.map(i => [i.id, i]));
     if (lib.scanning) S.busy = 'Scanning';
     return true;
@@ -347,6 +350,37 @@
     [/\bsm64|render ?96/i, 'Super Mario 64'], [/starship|sf64/i, 'Star Fox 64'], [/spaghetti ?kart/i, 'Mario Kart 64'], [/nfsmw/i, 'Need for Speed: Most Wanted'],
     [/unleashed ?recomp/i, 'Sonic Unleashed'], [/perfect ?dark/i, 'Perfect Dark'], [/mareshine/i, 'Super Mario Sunshine'], [/project ?dodo/i, 'Animal Crossing: New Horizons'],
   ];
+  // Games on several discs ("… (Disc 1).chd", "… (Disc 2).chd", no .m3u playlist): one game in the library. It starts
+  // the disc you played last (disc 1 at first); Options › Choose disc picks another. Play time and "last played" count
+  // all discs together. (Sets with an .m3u are already one game: the scanner hides the discs it lists.)
+  const DISC_RE = /[\s_.-]*[([]?\s*\b(?:dis[ck]|cd)\s*[-_]?\s*([0-9]{1,2}|[a-d])\b(?:\s*of\s*[0-9]{1,2})?\s*[)\]]?/i;
+  function findDiscs() {
+    const groups = new Map();
+    for (const r of S.items) {
+      if (r.kind !== 'rom') continue;
+      r.discOf = null; r.discs = null; r.discNo = 0;
+      const file = (r.file || '').replace(/\.[^.]+$/, ''), m = file.match(DISC_RE);
+      if (!m) continue;
+      r.discNo = /\d/.test(m[1]) ? +m[1] : 'abcd'.indexOf(m[1].toLowerCase()) + 1;
+      const dir = (r.path || '').replace(/[^/]*$/, '');
+      const k = r.platform + '|' + dir + '|' + file.replace(m[0], ' ').replace(/\[[^\]]*\]/g, ' ').toLowerCase().replace(/\s+/g, ' ').trim();   // serial numbers differ per disc
+      (groups.get(k) || groups.set(k, []).get(k)).push(r);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2 || new Set(g.map(r => r.discNo)).size < 2) continue;
+      g.sort((a, b) => a.discNo - b.discNo);
+      const main = g[0];
+      main.discs = g.map(r => r.id);
+      for (const r of g.slice(1)) r.discOf = main.id;
+      main.title = main.title.replace(DISC_RE, '').trim() || main.title; main.sortKey = main.title.toLowerCase().replace(/^(the|a|an) /, '');
+      main.ownStats = main.stats;
+      main.stats = { ...main.stats, last: Math.max(...g.map(r => r.stats.last || 0)), seconds: g.reduce((a, r) => a + (r.stats.seconds || 0), 0), count: g.reduce((a, r) => a + (r.stats.count || 0), 0) };
+      for (const r of g.slice(1)) if (!r.meta.title && !coverUrl(r)) { r.media = main.media; r.meta = main.meta; }   // disc 2 looks like the game
+    }
+  }
+  /** The disc to start: the one you played last, else disc 1. */
+  const discToPlay = it => { if (!it.discs) return it; const ds = it.discs.map(id => S.items.find(x => x.id === id)).filter(Boolean);
+    return ds.reduce((a, b) => (((b.ownStats || b.stats).last || 0) > ((a.ownStats || a.stats).last || 0) ? b : a), ds[0]) || it; };
   // The same game kept more than once on one system (another region, a renamed copy): show it once. Different discs,
   // hacks, betas and prototypes are their own games. The copy you've played wins, then the one with art, then the
   // tidily named one (“Title (Region)”), then the first.
@@ -367,18 +401,48 @@
       for (const r of g) if (r !== keep) r.dupeOf = keep.id;
     }
   }
-  const portHidden = it => (it.portOf && S.settings.hidePortRoms) || (it.dupeOf && S.settings.hideDupes);
+  const portHidden = it => !!it.discOf || (it.portOf && S.settings.hidePortRoms) || (it.dupeOf && S.settings.hideDupes);
   const visible = (it, pid) => !it.stats.hidden && !portHidden(it) && (pid ? it.platform === pid : it.isGame && !S.settings.hiddenPlatforms.includes(it.platform));
 
   // Collections: everything a layout can show.
+  // Sort order (Settings › Library, or Options › Sort games). Automatic: Home in the order you last played, systems
+  // and Favorites A–Z. Continue playing and Recently added always keep their own order.
+  const SORTS = [['auto', 'Automatic', 'Home by last played, systems A–Z'], ['az', 'A–Z', 'By title'], ['played', 'Most played', 'Longest play time first'], ['added', 'Newest', 'The games you added most recently first']];
+  const sortOf = () => (SORTS.find(x => x[0] === S.settings.sort) || SORTS[0])[0];
+  const byLast = (a, b) => (b.stats.last || 0) - (a.stats.last || 0) || byTitle(a, b);
+  const byPlayed = (a, b) => (b.stats.seconds || 0) - (a.stats.seconds || 0) || (b.stats.count || 0) - (a.stats.count || 0) || byTitle(a, b);
+  const byAdded = (a, b) => (b.added || 0) - (a.added || 0) || byTitle(a, b);
+  const sorter = key => ({ az: byTitle, played: byPlayed, added: byAdded }[sortOf()] || (key === 'all' ? byLast : byTitle));
+  const NEW_DAYS = 30;
   const COLS = {
-    all: { name: 'All games', items: () => S.items.filter(i => visible(i)).sort((a, b) => (b.stats.last || 0) - (a.stats.last || 0) || byTitle(a, b)) },
+    all: { name: 'All games', items: () => S.items.filter(i => visible(i)).sort(sorter('all')) },
     recent: { name: 'Continue playing', items: () => S.items.filter(i => visible(i) && i.stats.last).sort((a, b) => b.stats.last - a.stats.last) },
-    favorites: { name: 'Favorites', items: () => S.items.filter(i => visible(i) && i.stats.favorite).sort(byTitle) },
+    favorites: { name: 'Favorites', items: () => S.items.filter(i => visible(i) && i.stats.favorite).sort(sorter('favorites')) },
+    // games found in the last month (not the very first scan, which dates everything by its file)
+    new: { name: 'Recently added', items: () => { const since = Date.now() - NEW_DAYS * 864e5; return S.items.filter(i => visible(i) && i.kind === 'rom' && i.added > since && !i.stats.last).sort(byAdded); } },
   };
   function collection(key) {
-    if (key.startsWith('sys:')) { const pid = key.slice(4); return { key, name: P(pid).name, items: S.items.filter(i => visible(i, pid)).sort(byTitle) }; }
+    if (key.startsWith('sys:')) { const pid = key.slice(4); return { key, name: P(pid).name, items: S.items.filter(i => visible(i, pid)).sort(sorter(key)) }; }
     const c = COLS[key] || COLS.all; return { key, name: c.name, items: c.items() };
+  }
+  // Home filters, in every layout: All · Continue · Favorites · New (New only while there's something new).
+  // L2 / R2 switch them on Home (in lists you open, L2 / R2 still jump). The Library layout has its own sidebar.
+  const FILTERS = [['all', 'All'], ['recent', 'Continue'], ['favorites', 'Favorites'], ['new', 'New']];
+  const HomeFilter = {
+    key: (() => { try { const k = localStorage.getItem('ow.filter'); return FILTERS.some(f => f[0] === k) ? k : 'all'; } catch { return 'all'; } })(),
+    list() { return FILTERS.filter(([k]) => k !== 'new' || k === HomeFilter.key || COLS.new.items().length); },
+    set(k) { HomeFilter.key = k; try { localStorage.setItem('ow.filter', k); } catch { } },
+    on() { return Nav.depth === 1 && Nav.kind() === 'collection' && S.settings.layout !== 'library'; },
+    bar() {
+      const cur = HomeFilter.key, list = HomeFilter.list();
+      return h('div.hf', null, h('kbd', { 'data-k': 'l2', text: 'L2' }),
+        list.map(([k, l]) => h('span', { class: k === cur ? 'on' : '', text: l, onclick: () => Nav.filter(k) })),
+        h('kbd', { 'data-k': 'r2', text: 'R2' }));
+    },
+  };
+  /** Choose the sort order from anywhere (Options on a game, Settings). */
+  function chooseSort() {
+    Sheet.open({ title: 'Sort games', items: SORTS.map(([k, l, d]) => ({ label: l, desc: d, check: sortOf() === k, run: () => { set('sort', k); Nav.refresh(true); toast(`Sorted: ${l}`); } })) });
   }
   function systems() {
     const n = {};
@@ -412,13 +476,14 @@
     if (!it) return;
     if (it.kind === 'rom' && !ref && !resolveRef(it)) return noEmulator(it);
     RA.played = it;
+    const disc = it.discs ? discToPlay(it) : it;   // several discs: start the one you were on
     // apps open straight away: no launch screen, no delay
-    const start = () => { const err = call('launch', it.id, ref || ''); if (err) { document.body.classList.remove('launching'); const L2 = $('#launch'); L2.className = ''; put(L2); if (err === 'NO_EMULATOR') noEmulator(it); else { Sound.play('error'); toast(err, 3000); } } };
+    const start = () => { const err = call('launch', disc.id, ref || ''); if (err) { document.body.classList.remove('launching'); const L2 = $('#launch'); L2.className = ''; put(L2); if (err === 'NO_EMULATOR') noEmulator(it); else { Sound.play('error'); toast(err, 3000); } } };
     // apps, or animation off: straight in
     if (instant || !S.settings.launchScreen || S.settings.reduceMotion || (it.kind === 'app' && it.platform === 'apps')) { haptic('click'); start(); return; }
     // Console-style launch (~1 s): the chosen cover opens out into a full-screen window of the game's art,
     // its logo settles in the middle, then a soft fade to black and the game fades in from black.
-    const L = $('#launch'), sel = document.querySelector('#view .co-cov.f .cv, #view .sp-card.f, #view .li-item.f .cv, #layer .dt .box .cv');
+    const L = $('#launch'), sel = document.querySelector('#layer .sx-card.won .cv') || document.querySelector('#view .co-cov.f .cv, #view .sp-card.f, #view .li-item.f .cv, #layer .dt .box .cv');
     const r0 = sel ? sel.getBoundingClientRect() : { left: innerWidth * .4, top: innerHeight * .3, width: innerWidth * .2, height: innerHeight * .4 };
     const hd = it.media.custom_hero || it.media.fanart || it.media.hero || it.media.fanart2;
     const artUrl = hd || coverUrl(it) || it.icon, boxUrl = coverUrl(it) || it.icon, logo = logoUrl(it);
@@ -451,46 +516,20 @@
   }
   const selectedCover = () => document.querySelector('#view .page:not(.out) .co-cov.f .cv, #view .page:not(.out) .sp-card.f, #view .page:not(.out) .li-item.f .cv');
 
-  /** Coming back from a game: the launch in reverse. The game's art comes up out of black with its logo,
-   *  then the window closes back into the cover you launched, and home settles in around it (~0.95 s).
-   *  Any button finishes it at once. */
+  /** Coming back from a game: no animation, home is simply there. The launch overlay and dimming are
+   *  dropped in one frame (transitions suppressed), so nothing fades or settles on the way back. */
   const Return = {
     end: null,
     play() {
       clearTimeout(launch.t);
       const L = $('#launch'), body = document.body.classList;
-      const win = L.querySelector('.lx-win'), black = L.querySelector('.lx-black'), mark = L.querySelector('.lx-mark'), box = L.querySelector('.lx-box, .lx-ghost'), art = L.querySelector('.lx-art');
-      let ended = false;
-      const end = Return.end = () => {
-        if (ended) return; ended = true; Return.end = null;
-        L.getAnimations({ subtree: true }).forEach(a => a.cancel());
-        L.className = ''; put(L);
-        body.remove('launching'); body.add('returning'); setTimeout(() => body.remove('returning'), 600);
-        Hints.render();
-      };
-      if (!win || !art || S.settings.reduceMotion) { L.classList.add('back'); setTimeout(end, 480); return; }
-      setTimeout(end, 2500);   // safety net: never leave the way back half-drawn
-      Sound.play('return');
-      // wait one frame so a reloaded home has laid out, then aim at the cover that's selected now
-      requestAnimationFrame(() => requestAnimationFrame(() => { try {
-        if (ended) return;
-        const sel = selectedCover(), W = innerWidth, H = innerHeight;
-        const r = sel ? sel.getBoundingClientRect() : null;
-        const ease = 'cubic-bezier(.22,.8,.18,1)', inOut = 'cubic-bezier(.45,0,.2,1)';
-        const clip = (x, y, w, hh, rad) => `inset(${y}px ${W - x - w}px ${H - y - hh}px ${x}px round ${rad}px)`;
-        black.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 340, easing: 'cubic-bezier(.2,0,.2,1)', fill: 'both' });
-        L.classList.add('ret');   // home comes up around the window as it closes (CSS: #launch.ret::before)
-        art.animate([{ transform: 'scale(1.03)', filter: 'brightness(.78)' }, { transform: 'scale(1.1)', filter: 'brightness(.9)' }], { duration: 950, easing: inOut, fill: 'both' });
-        mark.animate([{ opacity: 1, transform: 'none' }, { opacity: 1, offset: .5 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 560, easing: inOut, fill: 'both' });
-        let last;
-        if (r && r.width > 4) {
-          const g = ghostOf(sel, r), rad = parseFloat(getComputedStyle(sel).borderRadius) || 14;
-          if (box) box.replaceWith(g); else win.append(g);
-          win.animate([{ clipPath: clip(0, 0, W, H, 0) }, { clipPath: clip(r.left, r.top, r.width, r.height, rad) }], { duration: 520, delay: 380, easing: ease, fill: 'both' });
-          last = g.animate([{ opacity: 0 }, { opacity: 0, offset: .4 }, { opacity: 1 }], { duration: 520, delay: 380, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'both' });
-        } else last = L.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 420, delay: 380, easing: inOut, fill: 'both' });
-        last.finished.then(end, end);
-      } catch (e) { console.error('return', e); end(); } }));
+      L.getAnimations({ subtree: true }).forEach(a => a.cancel());
+      body.add('snapback');
+      L.className = ''; put(L);
+      body.remove('launching');
+      document.querySelectorAll('.launch-lift').forEach(e => e.classList.remove('launch-lift'));
+      Hints.render();
+      requestAnimationFrame(() => requestAnimationFrame(() => body.remove('snapback')));
     },
   };
   // where you were, kept across restarts (Home apps get killed in the background)
@@ -537,6 +576,7 @@
     if (m.year) parts.push(h('b', { text: String(m.year).slice(0, 4) }));
     parts.push(sysName(it));
     if (m.genre) parts.push(m.genre.split(/[;,/]/)[0].trim());
+    if (it.discs) parts.push(`${it.discs.length} discs`);
     if (it.stats.last && !brief) parts.push(`Played ${ago(it.stats.last)}`);
     if (it.stats.seconds >= 60 && !brief) parts.push(`${dur(it.stats.seconds)} in total`);
     if (!brief) { const p = RA.prog(it), aw = RA.award(it); if (aw) parts.push(h('span.aw', null, ic('trophy'), aw)); else if (p && p.n) parts.push(`${p.n} of ${p.max} achievements`); }
@@ -578,7 +618,8 @@
   }
   const startIndex = (key, items) => { const j = items.findIndex(x => x.id === focusMem[key]); return j < 0 ? 0 : j; };
   const keyA = () => (S.settings.swapAB ? 'B' : 'A');
-  const buttons = it => h('div.btns', null, h('span.btn.primary', { 'data-k': 'a' }, h('kbd', { text: keyA() }), playLabel(it)), h('span.btn', { 'data-k': 'x' }, h('kbd', { text: 'X' }), 'Options'));
+  const buttons = it => h('div.btns', null, h('span.btn.primary', { 'data-k': 'a' }, h('kbd', { text: keyA() }), playLabel(it)), h('span.btn', { 'data-k': 'x' }, h('kbd', { text: 'X' }), 'Options'),
+    Nav.kind() === 'collection' ? h('span.btn.sur', { 'data-k': 'y' }, h('kbd', { text: 'Y' }), 'Surprise me') : null);
   function infoSwap(el, fill, first) {
     clearTimeout(el._t);
     // fill() puts in new elements, and a new element starts its animation by itself: no style flush needed to restart it
@@ -587,14 +628,18 @@
     el.classList.remove('in'); el.classList.add('leave'); el._t = setTimeout(enter, 80);
   }
   function emptyView(c) {
-    const fav = c && c.key === 'favorites';
-    return h('div.empty', null, h('h2', { text: S.busy ? 'Finding your games…' : fav ? 'No favorites yet' : 'Nothing here yet' }),
-      h('p', { text: S.busy ? 'This only takes a moment.' : fav ? 'Press X on a game and choose Add to Favorites.' : 'Open Settings › Library to look for games.' }));
+    const k = c && c.key, fav = k === 'favorites';
+    const [t, d] = S.busy ? ['Finding your games…', 'This only takes a moment.']
+      : fav ? ['No favorites yet', 'Press X on a game and choose Add to Favorites.']
+      : k === 'recent' ? ['Nothing in progress', 'Games you play show up here, the latest first.']
+      : k === 'new' ? ['Nothing new', 'Games you add show up here for a month.']
+      : ['Nothing here yet', 'Open Settings › Library to look for games.'];
+    return h('div.empty', null, h('h2', { text: t }), h('p', { text: d }), k && k !== 'all' && HomeFilter.on && Nav.depth === 1 ? h('p.hint', { text: 'L2 / R2 for other games' }) : null);
   }
   // Fast travel. In A–Z lists L2/R2 jump a letter at a time and a big letter shows where you are,
   // also while you hold a direction; lists in play order just jump a page.
   const letterOf = it => { const c = ((it && it.sortKey) || '').charAt(0); return /[a-z]/.test(c) ? c.toUpperCase() : '#'; };
-  const isAZ = key => /^(sys:|favorites$)/.test(key || '');
+  const isAZ = key => { const o = sortOf(); return o === 'az' ? /^(all|sys:|favorites$)/.test(key || '') : o === 'auto' && /^(sys:|favorites$)/.test(key || ''); };
   function letterJump(items, i, d) {
     const L = letterOf(items[i]);
     if (d > 0) { for (let k = i + 1; k < items.length; k++) if (letterOf(items[k]) !== L) return k; return items.length - 1; }
@@ -771,13 +816,14 @@
 
   // ------------------------------------------------------------------ Layout C · Library
   function Library(c) {
-    const entries = [{ key: 'all' }, { key: 'recent' }, { key: 'favorites' }, ...systems().map(p => ({ key: 'sys:' + p.id, sys: p }))]
-      .map(e => ({ ...e, col: collection(e.key) }));
+    const entries = [{ key: 'all' }, { key: 'recent' }, { key: 'favorites' }, { key: 'new' }, ...systems().map(p => ({ key: 'sys:' + p.id, sys: p }))]
+      .map(e => ({ ...e, col: collection(e.key) })).filter(e => e.key !== 'new' || e.col.items.length || e.key === c.key);
+    const firstSys = entries.findIndex(e => e.sys);
     let si = Math.max(0, entries.findIndex(e => e.key === c.key)), side = false, grid;
     const sideEl = h('nav.li-side'), main = h('div.li-main'), el = h('div.page', null, sideEl, main);
     function paintSide() {
       put(sideEl, entries.map((e, k) => [
-        k === 3 ? h('h4', { text: 'Systems' }) : null,
+        k === firstSys ? h('h4', { text: 'Systems' }) : null,
         h('a', { class: [k === si ? 'cur' : '', side && k === si ? 'f' : ''].join(' '), onclick: () => { si = k; side = false; paintMain(); paintSide(); } },
           e.sys ? e.sys.name : e.col.name, h('small', { text: e.col.items.length })),
       ]));
@@ -965,11 +1011,137 @@
     };
   }
 
+  // ------------------------------------------------------------------ Backup
+  // Favourites, play time, renames and emulator choices live in the app's own database; Alcove keeps a copy in
+  // Alcove › data › backup.json (a moment after anything changes) and brings it back by itself after a reinstall.
+  const Backup = {
+    info() { return parse(call('getBackup'), {}) || {}; },
+    row() {
+      const b = Backup.info();
+      return { icon: 'save', label: 'Backup', go: true, value: b.saved ? ago(b.saved) : '',
+        desc: b.saved ? 'Favorites, play time and emulator choices are saved automatically' : 'Saved automatically once you have favorites or play time',
+        run: () => Backup.open() };
+    },
+    open() {
+      const b = Backup.info();
+      Sheet.open({ title: 'Backup', desc: `Favorites, play time, hidden games, renames and emulator choices are kept in ${b.path || 'Alcove › data › backup.json'}. They come back by themselves if you reinstall Alcove. Copy that file to keep it somewhere safe.`, items: [
+        { icon: 'save', label: 'Back up now', desc: b.saved ? `Last saved ${ago(b.saved)}` : 'Nothing saved yet', run: () => { const n = parse(call('backupNow'), {}) || {}; toast(n.saved ? 'Backed up' : 'Nothing to back up yet'); Settings.repaint && Settings.repaint(); } },
+        b.saved ? { icon: 'refresh', label: 'Restore from backup', desc: 'Adds back anything missing. Nothing you have now is removed', run: () => {
+          const n = +call('restoreBackup') || 0; reload(); Nav.refresh(true);
+          toast(n ? `Restored ${n} ${n === 1 ? 'game' : 'games'}` : 'Everything was already here'); } } : null,
+      ].filter(Boolean) });
+    },
+  };
+
+  // ------------------------------------------------------------------ Save backups
+  // Your progress in one zip: the save folders of your emulators, the saves kept next to your games, and Alcove's
+  // own settings. Alcove › Backups › "Saves <date>.zip", the newest five kept, made every week by itself.
+  const fsize = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
+  const dayTime = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const Saves = {
+    busy: false,
+    row() {
+      return { icon: 'disc', label: 'Save backups', go: true, desc: 'Your emulator saves, zipped every week in Alcove › Backups', value: Saves.last ? ago(Saves.last) : '', run: () => Saves.open() };
+    },
+    info() { const r = parse(call('getSaveBackups', !!S.settings.backupStates), {}) || {}; Saves.last = r.last || 0; return r; },
+    open() {
+      const r = Saves.info(), src = r.sources || [], list = r.backups || [];
+      const own = src.filter(x => x.name !== 'Alcove'), files = own.reduce((a, x) => a + x.files, 0), bytes = src.reduce((a, x) => a + x.bytes, 0);
+      Sheet.open({ title: 'Save backups', desc: own.length
+          ? `Found ${files} save ${files === 1 ? 'file' : 'files'} from ${own.map(x => x.name).join(', ')}. Saves inside Android › data can’t be reached by any app; back those up from the emulator.`
+          : 'No emulator saves found yet. Alcove looks in RetroArch, PPSSPP, DuckStation, Dolphin, DraStic, 3DS, Vita3K and next to your games.',
+        items: [
+          { icon: 'save', label: Saves.busy ? 'Backing up…' : 'Back up saves now', desc: own.length ? `About ${fsize(bytes)}` : 'Nothing to back up yet', run: () => Saves.backup() },
+          { label: 'Back up every week', desc: 'Quietly, a little while after you come back to Alcove', toggle: S.settings.autoSaveBackup !== false, run: () => { set('autoSaveBackup', S.settings.autoSaveBackup === false); Saves.open(); } },
+          { label: 'Include save states', desc: 'Quick saves from the emulator menu. They can be large', toggle: !!S.settings.backupStates, run: () => { set('backupStates', !S.settings.backupStates); Saves.open(); } },
+          ...list.map(b => ({ icon: 'folder', go: true, label: dayTime(b.date), desc: `${b.files} files · ${fsize(b.bytes)}`, run: () => Saves.backupMenu(b) })),
+        ] });
+    },
+    backupMenu(b) {
+      Sheet.open({ title: dayTime(b.date), desc: `${b.name} · ${b.files} files · ${fsize(b.bytes)}. It’s in Internal storage › Alcove › Backups; copy it somewhere safe to keep it.`, items: [
+        { icon: 'refresh', label: 'Restore missing saves', desc: 'Puts back saves that are gone. Nothing you have now is changed', run: () => Saves.restore(b, false) },
+        { icon: 'refresh', label: 'Restore everything', danger: true, desc: 'Returns every save to how it was then. Your current saves are zipped first', run: () => Sheet.open({ title: 'Restore everything?', desc: 'Saves you’ve made since this backup will be replaced by the older ones. Alcove zips the current saves first, so you can undo this.', items: [
+          { label: 'Restore everything', danger: true, run: () => Saves.restore(b, true) }, { label: 'Cancel', run: () => {} }] }) },
+        { icon: 'trash', label: 'Delete this backup', danger: true, run: () => { call('deleteSaveBackup', b.name); toast('Backup deleted'); } },
+      ] });
+    },
+    backup() { if (Saves.busy) return toast('Already backing up…'); Saves.busy = true; toast('Backing up your saves…', 60000); call('backupSaves', !!S.settings.backupStates); },
+    restore(b, replace) { if (Saves.busy) return; Saves.busy = true; toast('Restoring saves…', 60000); call('restoreSaves', b.name, !!replace); },
+  };
+  window.odinOnSaveProgress = (d, t) => { if (Saves.busy && t > 40) toast(`Working… ${Math.round(d / t * 100)}%`, 60000); };
+  window.odinOnSaveBackup = (json, auto) => {
+    const r = parse(json, {}) || {}; Saves.busy = false;
+    if (r.ok) { Saves.last = Date.now(); toast(auto ? `Weekly save backup done · ${r.files} files` : `Saves backed up · ${r.files} files · ${fsize(r.bytes || 0)}`, 3600); }
+    else if (!auto) toast(r.error || 'Backup failed', 3600);
+  };
+  window.odinOnSaveRestore = json => {
+    const r = parse(json, {}) || {}; Saves.busy = false;
+    toast(r.ok ? (r.files ? `Restored ${r.files} ${r.files === 1 ? 'save' : 'saves'}` : 'All your saves were already there') : (r.error || 'Restore failed'), 3600);
+  };
+
+  // ------------------------------------------------------------------ Surprise me
+  // Can't decide? A reel of your games spins and slows to a stop on one, favouring games you haven't played lately.
+  // The reel only moves (one layer, transform only); nothing flashes. A plays it, Y spins again.
+  const Surprise = {
+    pool() { return S.items.filter(i => visible(i) && i.platform !== 'apps' && (coverUrl(i) || i.icon || i.kind === 'rom')); },
+    pick(pool, not) {
+      const now = Date.now(), w = pool.map(i => (i === not ? 0 : !i.stats.last ? 3 : now - i.stats.last > 14 * 864e5 ? 2 : .5) * (coverUrl(i) ? 1.5 : 1));
+      let r = Math.random() * w.reduce((a, b) => a + b, 0);
+      for (let k = 0; k < pool.length; k++) { r -= w[k]; if (r <= 0) return pool[k]; }
+      return pool[pool.length - 1];
+    },
+    open(prev) {
+      const pool = Surprise.pool();
+      if (!pool.length) { toast('No games to pick from yet'); return; }
+      const it = Surprise.pick(pool, prev), R = rem(), H = clamp(innerHeight / R * .42, 13, 26) * R, W = H * .72, G = 1.6 * R;
+      const N = Math.min(26, Math.max(9, pool.length * 3)), at = N - 4;
+      const reel = []; for (let k = 0; k < N; k++) { let x = pool[Math.floor(Math.random() * pool.length)]; if (pool.length > 2) while (x === reel[k - 1] || x === it) x = pool[Math.floor(Math.random() * pool.length)]; reel.push(x); }
+      reel[at] = it;
+      const strip = h('div.sx-strip'), cards = reel.map((x, k) => { const cv = cover(x, false); cv.querySelectorAll('img').forEach(im => im.removeAttribute('loading'));
+        return h('div.sx-card', { style: { left: k * (W + G) + 'px', width: W + 'px', height: H + 'px' } }, cv); });
+      strip.append(...cards);
+      const info = h('div.sx-info'), el = h('div.ov.sx', { style: { '--sx-h': H + 'px' } }, h('div.scrim', { onclick: popOverlay }), h('div.sx-head', null, ic('dice'), 'Surprise me'), h('div.sx-win', null, strip), info);
+      const x0 = -(W / 2), x1 = -(at * (W + G) + W / 2), dist = x0 - x1, T = S.settings.reduceMotion ? 0 : clamp(1700 + N * 25, 1900, 2500);
+      const ease = t => 1 - Math.pow(1 - t, 4);
+      let done = false, raf = 0, lastK = 0, t0 = 0;
+      const place = x => { strip.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; };
+      const land = () => {
+        done = true; place(x1); cards[at].classList.add('won'); el.classList.add('landed');
+        put(info, h('h2', { text: it.title }), h('p', { text: [P(it.platform).name, it.meta.year && String(it.meta.year).slice(0, 4), it.stats.last ? `Last played ${ago(it.stats.last)}` : 'Not played yet'].filter(Boolean).join(' · ') }));
+        Sound.play('select'); haptic('click'); Bg.set(it);
+      };
+      const frame = now => {
+        if (done) return; if (!t0) t0 = now;
+        const t = Math.min(1, (now - t0) / T), x = x0 - dist * ease(t); place(x);
+        const k = Math.round((x0 - x) / (W + G)); if (k !== lastK) { lastK = k; if (t < .97) { Sound.play('move'); haptic('tick'); } }
+        if (t >= 1) land(); else raf = requestAnimationFrame(frame);
+      };
+      place(x0);
+      const o = { el, hints: [['a', 'Play'], ['y', 'Spin again'], ['b', 'Close']], onClose: () => { done = true; cancelAnimationFrame(raf); },
+        input(b) {
+          if (!done) { if (b === 'b') popOverlay(); else if (b === 'a') { cancelAnimationFrame(raf); land(); } return; }   // A while it spins: stop now
+          if (b === 'a') { launch(it); setTimeout(() => { if (top() === o) popOverlay(true); }, 1300); }
+          else if (b === 'y') { popOverlay(true); Surprise.open(it); }
+          else if (b === 'x') options(it);
+          else if (b === 'b') popOverlay();
+        } };
+      cards[at].onclick = () => done && o.input('a');
+      pushOverlay(o);
+      if (!T) { land(); return; }
+      // let the first covers decode so the reel starts full, then spin
+      Promise.race([Promise.all(cards.slice(0, 4).concat(cards[at]).map(c => { const im = c.querySelector('img'); return im && im.decode ? im.decode().catch(() => {}) : 0; })), new Promise(r => setTimeout(r, 450))])
+        .then(() => { if (!done) raf = requestAnimationFrame(frame); });
+    },
+  };
+
   // ------------------------------------------------------------------ Search page
   // Search types straight into the bar: A (or a tap) brings up the keyboard and results follow every letter.
   // Enter, A, Down or B on the controller put the keyboard away (A / Down / Enter go on to the results).
   function SearchPage() {
-    let q = SearchPage.q || '', grid, onBox = true;
+    let q = SearchPage.q || '', grid, onBox = true, onSur = false;
+    // nothing typed: a "Surprise me" button sits where the results go
+    const sur = h('div.se-sur', { onclick: () => Surprise.open() }, ic('dice'), h('div', null, h('b', { text: 'Surprise me' }), h('small', { text: 'Can’t decide? Let Alcove pick a game' })));
+    const surOn = v => { onSur = v; sur.classList.toggle('f', v); box.classList.toggle('f', !v && onBox); };
     const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>';
     const inp = h('input.se-in', { type: 'text', value: q, placeholder: 'Search your games', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'search' });
     const box = h('div.se-box', null, h('span', { html: ICON }), inp), res = h('div.se-res'), el = h('div.page', null, h('div.se-wrap', null, box, res));
@@ -985,6 +1157,8 @@
       const list = results();
       grid = Grid(list, colsFor(7), { active: !onBox, onFocus: it => Bg.set(it), activate: () => { if (typing()) inp.blur(); onBox = false; box.classList.remove('f'); grid.active = true; Hints.render(); } });
       grid.el.style.top = '0';
+      if (!q.trim()) { put(res, sur); return; }
+      onSur = false; sur.classList.remove('f');
       put(res, q && !list.length ? h('div.empty', { style: { top: '20%' } }, h('h2', { text: 'No matches' }), h('p', { text: `Nothing called “${q}”.` })) : grid.el);
     }
     function startTyping() {
@@ -1016,7 +1190,7 @@
     addEventListener('pointerdown', away, true);
     paint();
     return {
-      el, item: () => (onBox ? null : grid.item()), search: true, step: ax => (ax === 'y' && grid ? grid.step('y') : 0),
+      el, item: () => (onBox || onSur ? null : grid.item()), search: true, get hints() { return onSur ? [['a', 'Surprise me']] : null; }, step: ax => (ax === 'y' && grid ? grid.step('y') : 0),
       input(b, rep) {
         if (typing()) {
           if (b === 'a' || b === 'down') stopTyping(true);
@@ -1024,7 +1198,13 @@
           else if (b === 'l1' || b === 'r1' || b === 'start') { stopTyping(false); return false; }   // tabs / Settings still work
           return true;                                    // while typing, the rest of the pad stays out of the way
         }
+        if (onSur) {
+          if (b === 'a') { Surprise.open(); return true; }
+          if (b === 'up') { onBox = true; surOn(false); return true; }
+          return b === 'left' || b === 'right' || b === 'down';
+        }
         if (onBox) {
+          if (b === 'down' && !q.trim()) { onBox = false; surOn(true); haptic(); return true; }
           if (b === 'a') { startTyping(); return true; }
           if (b === 'down' && grid.item()) { onBox = false; box.classList.remove('f'); grid.active = true; return true; }
           return b === 'left' || b === 'right' || b === 'down';
@@ -1059,6 +1239,7 @@
       document.querySelectorAll('#view .page:not(.out)').forEach(old => { if (quiet) old.remove(); else { old.classList.add('out'); setTimeout(() => old.remove(), 210); } });
       view = make(p);
       if (quiet) view.el.classList.add('quiet');
+      if (stack.length === 1 && p.kind === 'collection' && S.settings.layout !== 'library') { view.el.prepend(HomeFilter.bar()); view.el.classList.add('has-hf'); }
       $('#view').append(view.el);
       if (!(view.item && view.item()) && p.kind !== 'systems') Bg.set(null, true);
       renderTop(); Hints.render();
@@ -1081,13 +1262,20 @@
     }
     addEventListener('resize', () => { tabPos = null; if (tabsBuilt) placeInd(); });
     if (document.fonts) document.fonts.ready.then(() => { tabPos = null; if (tabsBuilt) placeInd(); });   // widths change once Inter loads
-    const root = k => ({ kind: tabList()[k][1], key: 'all' });
+    const root = k => ({ kind: tabList()[k][1], key: tabList()[k][1] === 'collection' && S.settings.layout !== 'library' ? HomeFilter.key : 'all' });
     function setTab(k) { const n = tabList().length; tab = (k + n) % n; stack = [root(tab)]; render(); if (S.settings.haptics) call('haptic', 'tick'); Sound.play('tab'); }
     return {
       get view() { return view; }, get depth() { return stack.length; }, tab: () => tab, setTab,
       push(p) { stack.push(p); render(); haptic('click'); },
       back() { if (stack.length < 2) return false; stack.pop(); render(); Sound.play('back'); return true; },
       home() { tab = 0; stack = [root(0)]; render(); },
+      /** Home filter: a key, or +1 / -1 to step (wraps). */
+      filter(k) {
+        const list = HomeFilter.list().map(f => f[0]);
+        if (typeof k === 'number') k = list[(list.indexOf(HomeFilter.key) + k + list.length) % list.length];
+        if (!k || k === HomeFilter.key) return;
+        HomeFilter.set(k); stack = [root(tab)]; render(); Sound.play('tab'); haptic('tick');
+      },
       /** Go to a tab by what it shows ('achievements', 'search'…), closing menus on the way. */
       show(kind) { while (Overlays.length) popOverlay(true); const k = tabList().findIndex(t => t[1] === kind); if (k >= 0) setTab(k); },
       kind: () => (stack[0] || {}).kind,
@@ -1167,6 +1355,12 @@
       { icon: 'play', label: playLabel(it), run: () => launch(it) },
       { icon: it.stats.favorite ? 'starOn' : 'star', label: it.stats.favorite ? 'Remove from Favorites' : 'Add to Favorites', run: () => { call('setFlag', it.id, 'favorite', !it.stats.favorite); it.stats.favorite = !it.stats.favorite; toast(it.stats.favorite ? 'Added to Favorites' : 'Removed from Favorites'); Nav.refresh(); } },
       { icon: 'info', label: 'Details', run: () => Details.open(it) },
+      it.discs ? { icon: 'disc', go: true, label: 'Choose disc', desc: `Disc ${discToPlay(it).discNo} of ${it.discs.length}`, run: () => {
+        const cur = discToPlay(it);
+        Sheet.open({ title: 'Choose disc', desc: 'Starts this disc. Next time, the game opens on the disc you played last.', items: it.discs.map(id => S.byId.get(id)).filter(Boolean).map(d => ({
+          label: `Disc ${d.discNo}`, desc: d.file, check: d === cur, run: () => { const own = d.ownStats || d.stats; own.last = Date.now(); launch(it); } })) });
+      } } : null,
+      Nav.kind() === 'collection' && Nav.depth >= 1 ? { icon: 'sort', go: true, label: 'Sort games', desc: (SORTS.find(x => x[0] === sortOf()) || SORTS[0])[1], run: chooseSort } : null,
       isRom && resolveRef(it) && !resolveRef(it).startsWith('chooser') ? { icon: 'appInfo', label: `Open ${emuName(resolveRef(it).split(':')[0])}`, desc: 'Settings, controls and drivers, without starting the game', run: () => openEmulator(resolveRef(it)) } : null,
       isRom ? { icon: 'pad', go: true, label: 'Play with…', desc: emuName(resolveRef(it)), run: () => playWith(it) } : null,
       isPort ? { icon: 'link', go: true, label: 'Port of…', desc: it.portGame ? `Uses your ${it.portGame} disc` : 'Link the game it plays', run: () => portOf(it) } : null,
@@ -2006,6 +2200,8 @@
       ...S.settings.romFolders.map(f => ({ label: f.replace(/^\/storage\/emulated\/0/, 'Internal storage').split('/').pop(), desc: f.replace(/^\/storage\/emulated\/0/, 'Internal storage'), value: 'Remove', run: () => { S.settings.ignoredFolders = [...S.settings.ignoredFolders.filter(x => x !== f), f]; set('romFolders', S.settings.romFolders.filter(x => x !== f)); call('scanLibrary'); } })),   // removed folders stay out of automatic discovery
       { label: 'Hide disc images used by native ports', desc: 'Shows each game once when a native port plays it', toggle: S.settings.hidePortRoms, run: () => { set('hidePortRoms', !S.settings.hidePortRoms); reload(); } },
       { label: 'Hide duplicate copies', desc: 'The same game kept twice (another region, a renamed file) shows once', toggle: S.settings.hideDupes, run: () => { set('hideDupes', !S.settings.hideDupes); Nav.refresh(true); } },
+      { label: 'Sort games', desc: (SORTS.find(x => x[0] === sortOf()) || SORTS[0])[2], segment: SORTS.map(([k, l]) => [k, l]), current: sortOf(), cycle: true,
+        run: d => { set('sort', SORTS[clamp(SORTS.findIndex(x => x[0] === sortOf()) + d, 0, SORTS.length - 1)][0]); Nav.refresh(true); } },
       { label: 'Hidden games', desc: 'Bring back anything you hid', value: `${S.items.filter(i => i.stats.hidden).length}`, go: true, run: () => hiddenGames() },
     ] },
     { name: 'Emulators', icon: 'pad', rows: () => {
@@ -2068,6 +2264,9 @@
       { label: 'Android settings', go: true, run: () => call('openAndroidSettings') },
       Update.row(),
       { label: 'Check for updates automatically', desc: 'Looks for new versions and tells you once. You choose when to update', toggle: S.settings.autoUpdate !== false, run: () => set('autoUpdate', S.settings.autoUpdate === false) },
+      Backup.row(),
+      Saves.row(),
+      { label: 'Session summary', desc: 'When you come back from a game, a note of how long you played', toggle: S.settings.sessionNote !== false, run: () => set('sessionNote', S.settings.sessionNote === false) },
       { label: 'Run setup again', desc: 'Find games, tidy up, match emulators and pick a layout, from the start', go: true, run: () => { while (Overlays.length) popOverlay(true); Onboarding.open(); } },
       { label: 'Reload interface', desc: 'Applies changes to the interface files', run: () => call('reloadUI') },
       { label: 'Restore the original interface files', desc: 'Undoes your edits to them', danger: true, run: () => call('resetUIFiles') },
@@ -2474,9 +2673,9 @@
       else {
         const v = Nav.view, it = v && v.item && v.item();
         list = [];
-        if (it) list.push(['a', v.apps ? 'Open' : playLabel(it)], ['x', 'Options']);
+        if (it) list.push(['a', v.apps ? 'Open' : playLabel(it)], ['x', 'Options'], ...(Nav.kind() === 'collection' ? [['y', 'Surprise me']] : []));
         else if (v && v.opens) list.push(['a', 'Open']);
-        else if (v && v.search) list.push(['a', 'Type']);
+        else if (v && v.search) list.push(...(v.hints || [['a', 'Type']]));
         else if (v && v.hints) list.push(...v.hints);
         if (Nav.depth > 1) list.push(['b', 'Back']);
         list.push(['l1', 'Tabs'], ['select', 'Profile'], ['start', 'Settings']);
@@ -2496,12 +2695,13 @@
     if (o) { o.input(b, rep); return; }
     if ($('#launch').classList.contains('on')) return;
     const v = Nav.view;
+    if ((b === 'l2' || b === 'r2') && HomeFilter.on()) { if (!rep) Nav.filter(b === 'r2' ? 1 : -1); return; }
     if (v && v.input(b, rep)) { Hints.render(); return; }
     const it = v && v.item && v.item();
     switch (b) {
       case 'a': if (it) launch(it); break;
       case 'x': if (it) options(it); break;
-      case 'r3': case 'y': if (it && b === 'r3') Details.open(it); else if (b === 'y') Nav.show('search'); break;
+      case 'r3': case 'y': if (it && b === 'r3') Details.open(it); else if (b === 'y') { if (Nav.kind() === 'collection') Surprise.open(); else Nav.show('search'); } break;
       case 'start': Settings.open(); break;
       case 'select': Profile.open(); break;
       case 'b': if (!Nav.back() && Nav.tab() !== 0) Nav.setTab(0); break;
@@ -2585,11 +2785,18 @@
     if (window.__lat && at) { const t0 = Date.now(); requestAnimationFrame(() => setTimeout(() => window.__lat.push([b, t0 - at, Date.now() - at]), 0)); }
     Skim.step(!!rep && /^(left|right|up|down)$/.test(b));
     try { input(b, !!rep); } catch (e) { console.error(e); } };
+  /** "You played Jak and Daxter for 1 h 12 min" (sessions of 5 min or more; Settings › System › Session summary). */
+  function sessionNote() {
+    const l = parse(call('takeLastSession'), null);
+    if (!l || S.settings.sessionNote === false || l.seconds < 300) return;
+    const d = S.byId.get(l.id), it = d ? (d.discOf ? S.byId.get(d.discOf) || d : d) : null; if (!it) return;
+    setTimeout(() => toast(`You played ${it.title} for ${dur(l.seconds)}${it.stats.seconds > l.seconds + 60 ? ` · ${dur(it.stats.seconds)} in total` : ''}`, 4200), 700);
+  }
   window.odinOnResume = played => {
     loadEmus(); pollStatus();
     S.info = parse(call('getInfo'), S.info) || S.info;
     const back = document.body.classList.contains('launching');
-    if (played) { reload(); RA.afterPlay(); }
+    if (played) { reload(); RA.afterPlay(); sessionNote(); }
     { const note = call('updateNote'); if (note) setTimeout(() => toast(note, 5200), 1200); }   // an update couldn't install during the game
     if (back) Return.play();
     else $('#launch').classList.remove('on');

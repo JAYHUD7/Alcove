@@ -634,6 +634,8 @@ body.launching #view .page { transform: scale(1.02); transition: transform 600ms
 .launch-lift { transform: scale(1.06) !important; filter: none !important; transition: transform 600ms cubic-bezier(.3,0,.2,1) !important; }
 .co-cov.launch-lift { transform: translateX(-50%) scale(1.06) !important; }
 body.returning::after { transition: opacity 520ms cubic-bezier(.3,0,.2,1); }
+/* back from a game: cut straight to home, no fade */
+body.snapback::after, body.snapback *, body.snapback *::after { transition: none !important; }
 
 /* =====================================================================
    LAUNCH v3 — the cover opens into the game: full-screen art, logo, fade to black
@@ -1424,3 +1426,43 @@ body.lowpower .ac-art { filter: none; }
 .ur.ready .ur-step { color: var(--fg); }
 .ur-step { max-width: 32rem; line-height: 1.45; }
 .ur.ready .ur-row { justify-content: center; text-align: center; }
+
+/* =====================================================================
+   SURPRISE ME — a reel of your games that slows to a stop on one
+   ===================================================================== */
+.se-sur { position: absolute; left: calc(var(--gut) + .4rem); top: 1.4rem; transform-origin: left center; display: flex; align-items: center; gap: 1.4rem; padding: 1.4rem 2rem 1.4rem 1.6rem; border-radius: 1.2rem;
+  background: var(--glass); transition: box-shadow 160ms var(--ease), transform 200ms var(--ease); }
+.se-sur.f { box-shadow: var(--ring); transform: scale(1.02); }
+.se-sur .ic { width: 2.6rem; height: 2.6rem; opacity: .85; }
+.se-sur .ic svg { width: 100%; height: 100%; }
+.se-sur b { display: block; font-size: 1.4rem; font-weight: 700; }
+.se-sur small { display: block; margin-top: .25rem; font-size: 1rem; color: var(--dim); }
+
+.ov.sx .scrim { background: rgba(0, 0, 0, .86); }
+.sx-head { position: absolute; left: 0; right: 0; top: 9%; display: flex; justify-content: center; align-items: center; gap: .7rem;
+  font-size: 1.15rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); pointer-events: none; }
+.sx-head .ic { width: 1.5rem; height: 1.5rem; }
+.sx-head .ic svg { width: 100%; height: 100%; }
+.sx-win { position: absolute; left: 0; right: 0; top: calc(46% - var(--sx-h) / 2); height: var(--sx-h); pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(90deg, transparent, #000 22%, #000 78%, transparent); }
+.sx-strip { position: absolute; left: 50%; top: 0; height: 100%; will-change: transform; }
+.sx-card { position: absolute; top: 0; pointer-events: auto; transition: transform 520ms var(--spring-soft, cubic-bezier(.2,.8,.2,1)), opacity 420ms var(--ease); }
+.sx-card .cv { box-shadow: 0 1.2rem 2.4rem rgba(0,0,0,.5); }
+/* it just stops on the game: no zoom, nothing dimmed */
+.sx-info { position: absolute; left: 10%; right: 10%; top: calc(46% + var(--sx-h) / 2 + 2.6rem); text-align: center; pointer-events: none; }
+.sx-info h2 { font-size: 2.1rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; animation: sxIn 420ms var(--ease) both; }
+.sx-info p { margin-top: .6rem; font-size: 1.1rem; color: var(--dim); animation: sxIn 420ms var(--ease) 80ms both; }
+@keyframes sxIn { from { opacity: 0; transform: translateY(.8rem); } }
+body.lowpower .sx-win { -webkit-mask-image: none; mask-image: none; }
+
+/* =====================================================================
+   HOME FILTERS — All · Continue · Favorites · New, switched with L2 / R2
+   ===================================================================== */
+.hf { position: absolute; left: var(--pad); top: 6.7rem; z-index: 5; display: flex; align-items: center; gap: .35rem; font-size: .98rem; font-weight: 600; }
+.hf span { padding: .38rem .95rem; border-radius: 99rem; color: var(--dim); transition: background 220ms var(--ease), color 220ms var(--ease); }
+.hf span.on { background: rgba(255,255,255,.14); color: var(--fg); }
+.hf kbd { font: 700 .7rem/1 inherit; font-family: inherit; padding: .3rem .42rem; border-radius: .4rem; background: rgba(255,255,255,.1); color: var(--dim); letter-spacing: .02em; }
+.hf kbd:first-child { margin-right: .3rem; } .hf kbd:last-child { margin-left: .3rem; }
+.page.has-hf .ix-head { display: none; }
+.empty .hint { margin-top: 1.6rem; font-size: .95rem; color: var(--faint); }
+body.launching .hf { opacity: 0; transition: opacity 200ms; }
