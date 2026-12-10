@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.1
+
+- **Smooth everywhere, at 60 Hz as well as 120 Hz.** Scrolling every screen (all five Home layouts, Systems, Apps,
+  Achievements, Settings and the lists) now glides at an even pace when you hold a direction, instead of surging
+  on each step. Index turns as one drum.
+- Backgrounds are blurred once and saved, rather than blurred by the GPU on every frame, so changing game no longer
+  costs frames.
+- Covers and Spotlight load their pictures before they slide into view, and game logos load at screen size instead
+  of their full original size.
+- Covers shows smaller covers while you scroll fast and sharpens them when you stop.
+
 ## 1.4.0
 
 - **Surprise me:** press Y on Home (or the button next to Play and Options, or Search › Surprise me) and a reel of

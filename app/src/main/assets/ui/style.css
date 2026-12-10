@@ -849,14 +849,19 @@ body.hz60 .sp-track, body.hz60 .li-grid, body.hz60 .sy-grid, body.hz60 .ap-grid 
 .dt dl { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }                     /* facts: as many columns as fit, never cut */
 .dt .btns .btn, .btns .btn { white-space: nowrap; }
 
-/* LOW POWER MODE (body.lowpower; see Power in app.js): the same layout and motion, minus the effects a weak GPU feels.
-   Backgrounds arrive pre-blurred (no live blur); their dimming becomes a flat dark layer instead of a brightness filter. */
-body.lowpower .bgl, body.lowpower .bgl.lo, body.lowpower.L-covers .bgl, body.lowpower.L-library .bgl,
-body.lowpower.L-covers .bgl:not(.lo), body.lowpower.L-covers .bgl.lo, body.lowpower.L-library .bgl.lo { filter: none; }
-body.lowpower .bgl::after { content: ""; position: absolute; inset: 0; background: #000; opacity: 0; }
-body.lowpower.L-covers .bgl:not(.lo)::after { opacity: .18; }
-body.lowpower .bgl.lo::after { opacity: .38; }
-body.lowpower.L-covers .bgl.lo::after, body.lowpower.L-library .bgl.lo::after { opacity: .4; }
+/* BACKGROUNDS ARE ALWAYS PRE-BLURRED (small images blurred once on the device and cached; see ImageResizer): a live
+   blur() over the whole screen is redone by the GPU on every frame the background or anything over it changes, which
+   cost frames every time the art changed while scrolling. Their dimming is a flat dark layer, not a brightness filter. */
+body .bgl, body .bgl.lo, body.L-covers .bgl, body.L-library .bgl,
+body.L-covers .bgl:not(.lo), body.L-covers .bgl.lo, body.L-library .bgl.lo { filter: none; }
+body .bgl::after { content: ""; position: absolute; inset: 0; background: #000; opacity: 0; }
+body.L-covers .bgl:not(.lo)::after { opacity: .18; }
+body .bgl.lo::after { opacity: .38; }
+body.L-covers .bgl.lo::after, body.L-library .bgl.lo::after { opacity: .4; }
+#bg .bgl.raw.lo, body.L-library #bg .bgl.raw { filter: blur(60px) saturate(1.2); }   /* (art that couldn't be pre-blurred) */
+body.L-covers #bg .bgl.raw:not(.lo) { filter: blur(.5rem) saturate(1.1); }
+
+/* LOW POWER MODE (body.lowpower; see Power in app.js): the same layout and motion, minus the effects a weak GPU feels. */
 body.lowpower .co-refl { display: none; }
 body.lowpower .co-veil::after { display: none; }
 body.lowpower .sp-card.f::after, body.lowpower .co-cov.f .cv::after, body.lowpower .li-item.f .cv::after, body.lowpower .sy-card.f::after { content: none; }
@@ -1466,3 +1471,13 @@ body.lowpower .sx-win { -webkit-mask-image: none; mask-image: none; }
 .page.has-hf .ix-head { display: none; }
 .empty .hint { margin-top: 1.6rem; font-size: .95rem; color: var(--faint); }
 body.launching .hf { opacity: 0; transition: opacity 200ms; }
+
+
+/* COVERS MOTION is driven frame by frame from app.js (a spring that keeps its speed between steps), so the boxes and
+   their veils have no CSS transitions on transform or opacity. A transition restarted on every step made the row move
+   in pulses. They stay on their own GPU layers so each frame only moves them. */
+.co-stage .co-cov:not(.launch-lift), .co-stage .co-veil { transition: none !important; will-change: transform, opacity; }
+
+/* The Index drum, like Covers, is moved frame by frame from app.js (see Springs), so its rows carry no transform or
+   opacity transitions. Scrolling rows and grids get theirs switched off inline by glide(). */
+.ix-track .ix-row { transition: none !important; will-change: transform, opacity; }

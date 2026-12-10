@@ -102,14 +102,63 @@
   /** The selected game's dominant color, pulled from its art; tints glows and shadows. */
   /** Skimming: a direction is held and steps are repeating. Anything that repaints a lot per step (the focus sheen, the
    *  colour glow) waits until you stop on a game, so fast scrolling only moves already-drawn layers. */
+  // MOTION. Anything that scrolls (rows, grids, lists, the Index drum) moves on a critically damped spring stepped once
+  // per frame, not on CSS transitions. A transition restarts its curve on every step, so a held direction moves in
+  // surges; the spring keeps its speed when the target moves again, so it glides at an even pace at 60 Hz and 120 Hz
+  // alike. One shared requestAnimationFrame loop runs only while something is moving.
+  const Springs = (() => {
+    const live = new Set(); let raf = 0, last = 0;
+    function frame(now) {
+      raf = 0; const dt = Math.min(.05, last ? (now - last) / 1000 : 1 / 60); last = now;
+      for (const sp of live) if (sp.tick(dt)) live.delete(sp);
+      if (live.size) raf = requestAnimationFrame(frame); else last = 0;
+    }
+    // n numbers moving toward their targets; apply(p) draws them. eps: close enough to stop (in the numbers' units).
+    function make(n, apply, eps = .3, w = 20) {
+      const p = new Float64Array(n), v = new Float64Array(n), t = new Float64Array(n); let init = false;
+      const sp = {
+        p, t, get moving() { return live.has(sp); },
+        tick(dt) {
+          const e = Math.exp(-w * dt); let done = true;
+          for (let j = 0; j < n; j++) {
+            const x = p[j] - t[j], q = v[j] + w * x;
+            p[j] = t[j] + (x + q * dt) * e; v[j] = (v[j] - w * q * dt) * e;
+            if (Math.abs(p[j] - t[j]) > eps || Math.abs(v[j]) > eps * 10) done = false;
+          }
+          if (done) { p.set(t); v.fill(0); }
+          apply(p); return done;
+        },
+        to(vals, snap) {
+          for (let j = 0; j < n; j++) t[j] = vals[j];
+          if (snap || !init || S.settings.reduceMotion) { init = true; p.set(t); v.fill(0); live.delete(sp); apply(p); return; }
+          live.add(sp); if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
+        },
+      };
+      return sp;
+    }
+    return { make };
+  })();
+  // slide an element to (x, y) px. The first call places it without moving.
+  function glide(el, x, y = 0, snap) {
+    if (!el._sp) {
+      el.style.transition = 'none';
+      el._sp = Springs.make(2, p => { const tf = `translate3d(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px,0)`; if (el._tf !== tf) { el._tf = tf; el.style.transform = tf; } });
+    }
+    el._sp.to([x, y], snap);
+  }
+
   const Skim = (() => {
     let on = false, t; const after = [];
     return {
       get on() { return on; },
-      step(rep) {
+      // rep: a held direction repeating. dir: any direction. A quick let-go-and-push-again (the stick springing back
+      // between pushes) still counts as one skim, so the wait is half a second; any other button ends it at once.
+      step(rep, dir) {
         clearTimeout(t);
+        const end = () => { on = false; document.body.classList.remove('skim'); after.splice(0).forEach(f => f()); };
+        if (!dir) { if (on) end(); return; }
         if (rep && !on) { on = true; document.body.classList.add('skim'); }
-        if (on) t = setTimeout(() => { on = false; document.body.classList.remove('skim'); after.splice(0).forEach(f => f()); }, 200);
+        if (on) t = setTimeout(end, 500);
       },
       later(f) { if (on) after.push(f); else f(); },
     };
@@ -587,17 +636,18 @@
 
   // ------------------------------------------------------------------ background
   const Bg = (() => {
-    let a = $('#bgA'), b = $('#bgB'), cur = '', t;
-    // blurred backgrounds don't need pixels; in low power mode they come pre-blurred (no live blur on the GPU), and the
-    // lightly softened Covers backdrop is just a smaller image (upscaling softens it about as much)
+    let a = $('#bgA'), b = $('#bgB'), cur = '', t, shiftTo = 0, shiftPark = false, shiftV = '';
+    // blurred backgrounds don't need pixels: they come pre-blurred (no live blur on the GPU), and the lightly softened
+    // Covers backdrop is a small image blurred a little (upscaling softens it the rest of the way)
     function file(url, lo) {
-      const soft = lo || S.settings.layout === 'library', lp = document.body.classList.contains('lowpower');
-      return sized(url, lp ? (soft ? '160b' : S.settings.layout === 'covers' ? '480b2' : 1280) : soft ? 360 : 1280);
+      const soft = lo || S.settings.layout === 'library';
+      return sized(url, soft ? '160b' : S.settings.layout === 'covers' ? '480b2' : 1280);
     }
     function show(url, lo) {
       if ((url || '') === cur) return; cur = url || '';
       b.style.backgroundImage = url ? cssUrl(file(url, lo)) : 'none';
       b.classList.toggle('lo', !!lo);      // small screenshots / box art: soften instead of showing pixels
+      b.classList.toggle('raw', !!url && file(url, lo) === url);   // art that can't be resized here (a web address) keeps the live blur
       b.classList.remove('on'); getComputedStyle(b).opacity; if (url) b.classList.add('on'); a.classList.remove('on');
       [a, b] = [b, a];
     }
@@ -605,7 +655,10 @@
     const pick = it => !it || QUIET[S.settings.layout] ? null : S.settings.layout === 'library' ? (coverUrl(it) || wideArt(it)) : (wideArt(it) || coverUrl(it) || it.icon || null);
     return {
       set(it, now) { clearTimeout(t); const u = pick(it), lo = !!it && !(it.media.custom_hero || it.media.fanart || it.media.hero || it.media.fanart2); if (it) Amb.set(sized(coverUrl(it) || wideArt(it), 64) || it.icon); now ? show(u, lo) : (t = setTimeout(() => show(u, lo), 160)); },
-      shift(frac) { $('#bg').style.setProperty('--bgx', `${(-clamp(frac, 0, 1) * 2.4).toFixed(2)}%`); },
+      // the backdrop slides a little with your place in the list. It's in the drifting animation's keyframes, so
+      // changing it restarts that full-screen animation: while you hold a direction it waits until you let go.
+      shift(frac) { shiftTo = frac; if (shiftPark) return; if (Skim.on) { shiftPark = true; Skim.later(() => { shiftPark = false; Bg.shift(shiftTo); }); return; }
+        const v = `${(-clamp(frac, 0, 1) * 2.4).toFixed(2)}%`; if (v !== shiftV) { shiftV = v; $('#bg').style.setProperty('--bgx', v); } },
       reset() { cur = ''; },
     };
   })();
@@ -622,6 +675,10 @@
     Nav.kind() === 'collection' ? h('span.btn.sur', { 'data-k': 'y' }, h('kbd', { text: 'Y' }), 'Surprise me') : null);
   function infoSwap(el, fill, first) {
     clearTimeout(el._t);
+    // holding a direction: the details stay faded out and come back once you stop (rebuilding them and starting
+    // their entrance on every step was work for nothing; nobody reads them at speed)
+    if (Skim.on && !first) { el._fill = fill; if (!el._parked) { el._parked = true; el.classList.remove('in'); el.classList.add('leave');
+      Skim.later(() => { el._parked = false; const f = el._fill; el._fill = null; if (el.isConnected && f) infoSwap(el, f, false); }); } return; }
     // fill() puts in new elements, and a new element starts its animation by itself: no style flush needed to restart it
     const enter = () => { fill(); el.classList.remove('leave'); el.classList.add('in'); };
     if (first || !el.children.length) { enter(); return; }
@@ -675,7 +732,7 @@
     const W = 24 * rem(), G = 1.4 * rem(), cards = new Map();
     function card(k) {
       if (cards.has(k)) return cards.get(k);
-      const it = items[k], art = sized(cardArt(it), 560), box = !art && sized(coverUrl(it), 300), logo = logoUrl(it);
+      const it = items[k], art = sized(cardArt(it), 560), box = !art && sized(coverUrl(it), 300), logo = sized(logoUrl(it), 400);   // logos can be huge originals
       const bare = !art && !box && it.kind === 'rom', p = P(it.platform);   // no art at all: the system's colour and logo
       const el = h('div.sp-card', { class: box ? 'boxy' : bare ? 'bare' : '', style: { left: k * (W + G) + 'px', '--c': p.color || `hsl(${hue(p.id)} 50% 45%)` } },
         bare && LOGOS[it.platform] ? h('img.sp-sys', { src: `logos/${it.platform}.webp`, alt: '' }) : null,
@@ -686,16 +743,19 @@
         !art && !box && it.icon ? h('img.poster-ic', { src: it.icon, alt: '' }) : null,
         !(art && logo) && !box ? h('div.tt', { text: it.title }) : null);
       holdable(el, () => (sel.i === k ? launch(it) : sel.set(k)), () => { sel.set(k); options(it); });
+      // cards are made a few places off screen; decoding their pictures now, off the main thread, means they are ready
+      // when they slide in instead of being decoded in the frame that first shows them
+      el.querySelectorAll('img').forEach(im => im.decode && im.decode().catch(() => {}));
       track.append(el); cards.set(k, el); return el;
     }
     function paint(i, first) {
-      const lo = Math.max(0, i - 2), hi = Math.min(items.length - 1, i + 7);   // only what can be on screen
+      const lo = Math.max(0, i - 4), hi = Math.min(items.length - 1, i + 7);   // what can be on screen, and a little more
       for (const [k, cd] of cards) if (k < lo || k > hi) { cd.remove(); cards.delete(k); }
-      for (let k = lo; k <= hi; k++) { const cd = card(k); cd.classList.toggle('f', k === i); cd.style.opacity = k < i - 1 ? 0 : 1; }
-      track.style.transform = `translateX(${-Math.max(0, i - 1) * (W + G)}px)`;
+      for (let k = lo; k <= hi; k++) { const cd = card(k); cd.classList.toggle('f', k === i); const op = k < i - 1 ? '0' : '1'; if (cd._op !== op) { cd._op = op; cd.style.opacity = op; } }
+      glide(track, -Math.max(0, i - 1) * (W + G), 0, first);
       const it = items[i]; focusMem[c.key] = it.id; Bg.set(it, first); Bg.shift(i / Math.max(1, items.length - 1));
       infoSwap(info, () => put(info,
-        logoUrl(it) ? h('img.logo', { src: logoUrl(it), alt: it.title, onerror: e => e.target.replaceWith(h('h1', { text: it.title })) }) : h('h1', { text: it.title }),
+        logoUrl(it) ? h('img.logo', { src: sized(logoUrl(it), 720), alt: it.title, onerror: e => e.target.replaceWith(h('h1', { text: it.title })) }) : h('h1', { text: it.title }),
         metaLine(it), h('p', { text: it.meta.synopsis || (it.portGame ? `Native port of ${it.portGame}.` : '') }), buttons(it)), first);
     }
     const sel = selector(items.length, startIndex(c.key, items), (i, jump) => { paint(i, false); if (!jump) haptic('tick', sel && sel.rep); });
@@ -720,35 +780,79 @@
       // black at (1 - b) over the box is exactly brightness(b).
       // the reflection on the floor is a flipped copy of the box's own picture inside the box, so it moves with the box
       // for free (a CSS box-reflect made the browser rework every box's reflection on every step: a dropped frame a step)
-      const it = items[k], cv = cover(it, true), im = cv.querySelector('img');
+      // while you hold a direction (skimming), boxes come in at the small size: decoding a full-size box (and its
+      // reflection) for every step was most of the work at speed. They sharpen once you stop.
+      const lo = Skim.on, it = items[k], cv = cover(it, !lo), im = cv.querySelector('img');
+      if (im) im.removeAttribute('loading');
       const d = h('div.co-cov', null, cv, im ? h('div.co-refl', null, h('img', { src: im.src, alt: '', decoding: 'async', draggable: 'false', onerror: e => e.target.parentNode.remove() })) : null);
-      d._veil = h('i.co-veil');
+      d._veil = h('i.co-veil'); d._lo = lo && !!im && hqCover(it) ? it : null;
+      if (d._lo) Skim.later(sharpen);
       holdable(d, () => (sel.i === k ? launch(it) : sel.set(k)), () => { sel.set(k); options(it); }); stage.append(d, d._veil); covs.set(k, d); return d;
     }
-    function paint(i, first) {
-      // the stage's height only changes with the screen or the UI size: measure it once for those, not on every step
-      // (reading it forced the browser to finish layout mid-step)
+    // swap the small boxes for full-size ones, each once its picture is decoded (no blank frame)
+    // one at a time, nearest the middle first, so stopping never costs a burst of decoding in one frame
+    let sharpening = false;
+    function sharpen() {
+      if (sharpening || Skim.on) return;
+      const next = [...covs].filter(([, d]) => d._lo).sort((a, b) => Math.abs(a[0] - sel.i) - Math.abs(b[0] - sel.i))[0];
+      if (!next) return;
+      const d = next[1], it = d._lo; d._lo = null; sharpening = true;
+      const src = sized(hqCover(it), 680), pre = new Image(); pre.src = src;
+      const go = () => { sharpening = false; if (Skim.on) Skim.later(sharpen); else requestAnimationFrame(() => setTimeout(sharpen, 30)); };
+      pre.decode().then(() => { if (d.isConnected) d.querySelectorAll('img').forEach(x => { if (!x.classList.contains('ic')) x.src = src; }); go(); }, go);
+    }
+    // Motion: `rp` is where the row is (a fractional index), `tgt` the game you're on. Each frame a critically damped
+    // spring moves rp toward tgt, keeping its speed when tgt moves again, so holding a direction glides at an even pace
+    // instead of restarting a slide on every step. Runs only while moving; at rest nothing is scheduled.
+    let rp = 0, vel = 0, tgt = 0, raf = 0, last = 0, geo = null;
+    const W0 = 20;   // spring stiffness: one step settles in about a quarter of a second
+    const sc = ad => ad <= 1 ? 1 - .2 * ad : Math.max(.56, .8 - (ad - 1) * .08);
+    function measure() {
       const hk = `${innerWidth}x${innerHeight}|${document.documentElement.style.fontSize}`;
-      if (hk !== hhKey || !hhVal) { hhVal = stage.clientHeight; hhKey = hk; }
+      if (hk !== hhKey || !hhVal) { hhVal = stage.clientHeight; hhKey = hk; geo = null; }
+      if (geo) return geo;
       const hh = hhVal || innerHeight * .5, w = hh * .7;
-      const lo = Math.max(0, i - 6), hi = Math.min(items.length - 1, i + 6);   // only what can be on screen
+      const xs = [0]; for (let a = 1; a <= 7; a++) xs[a] = a === 1 ? w * (.5 + sc(1) * .5) + w * .07 : xs[a - 1] + w * sc(a) * .56;
+      return (geo = { w, xs, ml: `${(-w / 2).toFixed(1)}px` });
+    }
+    // where box k stands when the row is at p
+    function place(p) {
+      const { xs, ml } = measure();
+      covs.forEach((d, k) => {
+        const off = k - p, ad = Math.min(Math.abs(off), 7), sg = Math.sign(off), f = Math.floor(ad), fr = ad - f;
+        const x = sg * (xs[f] + (xs[Math.min(f + 1, 7)] - xs[f]) * fr);
+        const tf = ad < .0005 ? 'none' : `translateX(${x.toFixed(1)}px) scale(${sc(ad).toFixed(4)})`;
+        if (d._tf !== tf) { d._tf = tf; d.style.transform = d._veil.style.transform = tf; }
+        if (d._ml !== ml) { d._ml = ml; d.style.marginLeft = d._veil.style.marginLeft = ml; }
+        const op = clamp(6 - ad, 0, 1), vo = ad < 1 ? ad * .48 : 1 - Math.max(.22, .52 - (ad - 1) * .1);
+        const o1 = op.toFixed(2), o2 = (op * vo).toFixed(2);
+        if (d._op !== o1) { d._op = o1; d.style.opacity = o1; }
+        if (d._vo !== o2) { d._vo = o2; d._veil.style.opacity = o2; }
+      });
+    }
+    function frame(now) {
+      raf = 0;
+      const dt = Math.min(.05, last ? (now - last) / 1000 : 1 / 60); last = now;
+      const x = rp - tgt, e = Math.exp(-W0 * dt), t = vel + W0 * x;
+      rp = tgt + (x + t * dt) * e; vel = (vel - W0 * t * dt) * e;
+      if (Math.abs(rp - tgt) < .001 && Math.abs(vel) < .01) { rp = tgt; vel = 0; place(rp); last = 0; return; }
+      place(rp); raf = requestAnimationFrame(frame);
+    }
+    function paint(i, first) {
+      tgt = i;
+      if (first || S.settings.reduceMotion) { rp = i; vel = 0; }
+      const lo = Math.max(0, Math.floor(Math.min(i, rp)) - 6), hi = Math.min(items.length - 1, Math.ceil(Math.max(i, rp)) + 6);   // only what can be on screen
       for (const [k, d] of covs) if (k < lo || k > hi) { d.remove(); d._veil.remove(); covs.delete(k); }
       for (let k = lo; k <= hi; k++) node(k);
-      // depth without 3D (which the WebView can't animate cheaply): each step out is smaller, dimmer and
-      // tucked behind the one before, all standing on the same floor so the reflections line up
-      const sc = ad => ad === 0 ? 1 : Math.max(.56, .8 - (ad - 1) * .08);
-      const xs = [0]; for (let a = 1; a <= 6; a++) xs[a] = a === 1 ? w * (.5 + sc(1) * .5) + w * .07 : xs[a - 1] + w * sc(a) * .56;
       covs.forEach((d, k) => {
-        const off = k - i, ad = Math.abs(off), sg = Math.sign(off);
-        const v = d._veil, ml = `${(-w / 2).toFixed(1)}px`, tf = off === 0 ? 'none' : `translateX(${(sg * xs[Math.min(ad, 6)]).toFixed(1)}px) scale(${sc(ad).toFixed(3)})`;
-        d.style.marginLeft = v.style.marginLeft = ml; d.style.transform = v.style.transform = tf;
         // stacking: each side rises toward the middle. Numbered by position (not distance) so a step only re-stacks the
         // two boxes crossing the middle; re-stacking all of them every step cost a dropped frame per step at 120 Hz.
-        const z = off === 0 ? 99999 : off < 0 ? 50000 + k : 50000 - k;
-        d.style.opacity = ad > 5 ? 0 : 1; if (d._z !== z) { d._z = z; d.style.zIndex = v.style.zIndex = z; }
-        v.style.opacity = off === 0 || ad > 5 ? 0 : (1 - Math.max(.22, .52 - (ad - 1) * .1)).toFixed(2);
+        const off = k - i, z = off === 0 ? 99999 : off < 0 ? 50000 + k : 50000 - k;
+        if (d._z !== z) { d._z = z; d.style.zIndex = d._veil.style.zIndex = z; }
         d.classList.toggle('f', off === 0);
       });
+      place(rp);
+      if (rp !== tgt && !raf) { last = 0; raf = requestAnimationFrame(frame); }
       const it = items[i]; focusMem[c.key] = it.id; Bg.set(it, first); Bg.shift(i / Math.max(1, items.length - 1));
       count.textContent = `${i + 1} / ${items.length}`;
       fill.style.transform = `scaleX(${((i + 1) / items.length).toFixed(4)})`;
@@ -790,7 +894,7 @@
       for (let k = r0 * cols; k < Math.min(items.length, (r1 + 1) * cols); k++) cell(k);
       if (prev >= 0 && built.has(prev)) built.get(prev).classList.remove('f');
       if (on) built.get(i).classList.add('f'); prev = i;
-      grid.style.transform = `translateY(${-y}px)`;
+      glide(grid, 0, -y);
       if (on && items[i] && opts.onFocus) opts.onFocus(items[i]);
     }
     const az = isAZ(opts.key) && items.length > 30;
@@ -878,7 +982,7 @@
       const n = Math.ceil(innerWidth / (W + G) / 2) + 1, lo = Math.max(0, i - n), hi = Math.min(items.length - 1, i + n);   // only what can be on screen
       for (const [k, d] of cards) if (k < lo || k > hi) { d.remove(); cards.delete(k); }
       for (let k = lo; k <= hi; k++) { const d = card(k), ad = Math.abs(k - i); d.classList.toggle('f', ad === 0); d.style.opacity = ad === 0 ? 1 : ad === 1 ? .62 : .38; }
-      track.style.transform = `translateX(${(-i * (W + G) - W / 2).toFixed(1)}px)`;
+      glide(track, -i * (W + G) - W / 2, 0, first);
       const it = items[i]; focusMem[c.key] = it.id; Bg.set(it, first);
       infoSwap(info, () => put(info, titleOf(it), metaLine(it), buttons(it)), first);
     }
@@ -899,12 +1003,17 @@
     // Title k sits d = k - i rows from the middle, at an angle round a drum of radius R. The chosen title is set larger
     // (BIG), so the drum leaves it a little extra room.
     const BIG = 1.3, EDGE = 1.45;   // titles are shown up to ~83° round the drum
+    // d can be fractional while the drum turns, so everything here is continuous in d: the chosen title's extra size
+    // and room blend in over the last row of travel instead of jumping on arrival.
     function place(r, d, R) {
-      const ad = Math.abs(d), a = (d + Math.sign(d) * .3) * RH / R, s = ad === 0 ? BIG : 1 - Math.min(.12, (ad - 1) * .03);
+      const ad = Math.abs(d), near = Math.min(1, ad), a = (d + Math.sign(d) * .3 * near) * RH / R;
+      const s = 1 - Math.min(.12, Math.max(0, ad - 1) * .03);
       const bow = (R * .45 * (1 - Math.cos(a))).toFixed(1);   // a gentle bow: the rim curves back to the right
-      const fs = ad === 0 ? BIG : (.55 + .45 * Math.cos(a)) * s;   // titles further round the drum are smaller…
-      r.style.transform = `translate(${bow}px, ${(R * Math.sin(a)).toFixed(1)}px) scale(${fs.toFixed(3)})`;   // …and closer together (sin): level, never bent
-      r.style.opacity = ad === 0 ? 1 : Math.abs(a) > EDGE ? 0 : (.6 * Math.pow(Math.cos(a), 1.5)).toFixed(2);
+      const fs = BIG + ((.55 + .45 * Math.cos(a)) * s - BIG) * near;   // titles further round the drum are smaller…
+      const tf = `translate(${bow}px, ${(R * Math.sin(a)).toFixed(1)}px) scale(${fs.toFixed(3)})`;   // …and closer together (sin): level, never bent
+      const op = Math.abs(a) > EDGE ? '0' : (1 + (.6 * Math.pow(Math.cos(a), 1.5) - 1) * near).toFixed(2);
+      if (r._tf !== tf) { r._tf = tf; r.style.transform = tf; }
+      if (r._op !== op) { r._op = op; r.style.opacity = op; }
     }
     function row(k, d, R) {
       let r = rows.get(k); if (r) return r;
@@ -916,13 +1025,19 @@
       holdable(r, () => (sel.i === k ? launch(it) : sel.set(k)), () => { sel.set(k); options(it); });
       track.append(r); rows.set(k, r); return r;
     }
+    // the drum turns on a spring: rp is where it is (a fractional row), so a held direction rolls it evenly
+    let geo = null;
+    const drum = Springs.make(1, p => { if (geo) rows.forEach((r, k) => place(r, k - p[0], geo.R)); }, .001);
     function paint(i, first) {
       const hk = `${innerWidth}x${innerHeight}|${document.documentElement.style.fontSize}`;
       if (hk !== hKey || !hVal) { hVal = clip.clientHeight; hKey = hk; }
-      const H = hVal || innerHeight * .7, R = H * .52, n = Math.ceil(EDGE * R / RH), lo = Math.max(0, i - n), hi = Math.min(items.length - 1, i + n);
+      const H = hVal || innerHeight * .7, R = H * .52, n = Math.ceil(EDGE * R / RH) + 1;
+      geo = { R };
+      const rp = first ? i : drum.p[0], lo = Math.max(0, Math.floor(Math.min(i, rp)) - n), hi = Math.min(items.length - 1, Math.ceil(Math.max(i, rp)) + n);
       track.style.top = (H / 2 - RH / 2).toFixed(1) + 'px';   // the drum's middle: the chosen title always sits here
       for (const [k, r] of rows) if (k < lo || k > hi) { r.remove(); rows.delete(k); }
-      for (let k = lo; k <= hi; k++) { const r = row(k, k - i, R); r.classList.toggle('f', k === i); place(r, k - i, R); }
+      for (let k = lo; k <= hi; k++) row(k, k - rp, R).classList.toggle('f', k === i);
+      drum.to([i], first);
       const it = items[i]; focusMem[c.key] = it.id; Bg.set(it, first);
       infoSwap(side, () => put(side, h('div.ix-box', null, cover(it, true)), metaLine(it), buttons(it)), first);
     }
@@ -962,7 +1077,7 @@
       cards.forEach((c, k) => c.classList.toggle('f', k === i));
       focusMem.systems = list[i].id;
       const rowH = (cards[0].offsetHeight || 200) + 1.8 * rem(), H = wrap.clientHeight || innerHeight * .7;
-      gridEl.style.transform = `translateY(${-Math.min(Math.max(0, gridEl.scrollHeight - H), Math.max(0, Math.floor(i / cols) * rowH - (H - rowH) / 2))}px)`;
+      glide(gridEl, 0, -Math.min(Math.max(0, gridEl.scrollHeight - H), Math.max(0, Math.floor(i / cols) * rowH - (H - rowH) / 2)));
       Bg.set(sysLead(list[i]) || null);
     }
     const go = k => { k = clamp(k, 0, list.length - 1); if (k !== i) { i = k; paint(); haptic(); } };
@@ -994,7 +1109,7 @@
       cells.forEach((c, k) => c.classList.toggle('f', k === i));
       focusMem.apps = items[i].id; Bg.set(items[i]);
       const rowH = (cells[0].offsetHeight || 150) + 2.6 * rem(), H = wrap.clientHeight || innerHeight * .7;
-      gridEl.style.transform = `translateY(${-Math.min(Math.max(0, gridEl.scrollHeight - H), Math.max(0, Math.floor(i / cols) * rowH - (H - rowH) / 2))}px)`;
+      glide(gridEl, 0, -Math.min(Math.max(0, gridEl.scrollHeight - H), Math.max(0, Math.floor(i / cols) * rowH - (H - rowH) / 2)));
     }
     const go = k => { k = clamp(k, 0, items.length - 1); if (k !== i) { i = k; paint(); haptic(); } };
     requestAnimationFrame(paint);
@@ -1303,7 +1418,7 @@
     const li = ul.children[i]; if (!li) return;
     const cs = getComputedStyle(scroll), pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
     const H = scroll.clientHeight - pad, y = li.offsetTop - ul.offsetTop + li.offsetHeight / 2 - H / 2;   // the box's padding isn't room for rows
-    ul.style.transform = `translateY(${-clamp(y, 0, Math.max(0, ul.offsetHeight - H))}px)`;
+    glide(ul, 0, -clamp(y, 0, Math.max(0, ul.offsetHeight - H)));
   }
   function row(x, focused, onclick, onSeg) {
     const right = x.toggle != null ? h('i.sw', { class: x.toggle ? 'on' : '' })
@@ -1636,7 +1751,7 @@
         const sel = list[fi]; Bg.set(sel && !sel.it.away ? sel.it : null);   // the highlighted game's art, softly, like Home
         const c = grid.children[Math.max(0, fi)]; if (!c || !c.classList.contains('ah-card')) return;
         const H = clip.clientHeight, y = fi < 0 ? 0 : c.offsetTop, max = Math.max(0, grid.scrollHeight - H);
-        grid.style.transform = `translateY(${-clamp(y - H * .3, 0, max)}px)`;
+        glide(grid, 0, -clamp(y - H * .3, 0, max));
       }
       function openGame(k) { const x = list[k]; if (!x) return; haptic('click'); Achievements.open(x.it, x.it.away ? x.it.raGid : 0); }
       requestAnimationFrame(mark);
@@ -1756,7 +1871,7 @@
         const f = focus[fi]; if (!f) return;
         const H = scroll.clientHeight, y = f.node.getBoundingClientRect().top - inner.getBoundingClientRect().top;
         const max = Math.max(0, inner.offsetHeight - H);
-        inner.style.transform = `translateY(${-clamp(y - H * .45, 0, max)}px)`;
+        glide(inner, 0, -clamp(y - H * .45, 0, max));
       }
       function move(d) {
         const f = focus[fi]; if (!f) return;
@@ -2036,7 +2151,7 @@
             if (working()) return;   // nothing to press while it downloads and checks
             if (state === 'armed' && pressed) { if (b === 'a') reload(); else if (b === 'b') popOverlay(); return; }
             if (b === 'left' || b === 'right') { const k = clamp(btn + (b === 'right' ? 1 : -1), 0, buttons().length - 1); if (k !== btn) { btn = k; paint(); haptic(); } }
-            else if (b === 'up' || b === 'down') { const max = Math.max(0, notes.offsetHeight - noteClip.clientHeight); scrollY = clamp(scrollY + (b === 'down' ? 1 : -1) * rem() * 6, 0, max); notes.style.transform = `translateY(${-scrollY}px)`; }
+            else if (b === 'up' || b === 'down') { const max = Math.max(0, notes.offsetHeight - noteClip.clientHeight); scrollY = clamp(scrollY + (b === 'down' ? 1 : -1) * rem() * 6, 0, max); glide(notes, 0, -scrollY); }
             else if (b === 'a') { const x = buttons()[btn]; if (x) x.click(); }
             else if (b === 'b') popOverlay();
           } };
@@ -2783,7 +2898,7 @@
   // window.__lat = [] turns on latency logging: press → handled → first frame drawn (ms), for testing only
   window.odinInput = (b, rep, at) => { document.body.classList.remove('touch');
     if (window.__lat && at) { const t0 = Date.now(); requestAnimationFrame(() => setTimeout(() => window.__lat.push([b, t0 - at, Date.now() - at]), 0)); }
-    Skim.step(!!rep && /^(left|right|up|down)$/.test(b));
+    { const dir = /^(left|right|up|down)$/.test(b); Skim.step(!!rep && dir, dir); }
     try { input(b, !!rep); } catch (e) { console.error(e); } };
   /** "You played Jak and Daxter for 1 h 12 min" (sessions of 5 min or more; Settings › System › Session summary). */
   function sessionNote() {

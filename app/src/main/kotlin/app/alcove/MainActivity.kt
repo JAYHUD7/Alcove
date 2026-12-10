@@ -132,8 +132,10 @@ class MainActivity : Activity() {
         setContentView(container)
         goImmersive()
 
-        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            WebView.setWebContentsDebuggingEnabled(true) // chrome://inspect on your PC
+        // chrome://inspect on your PC: debug builds, or any build with an empty Alcove/.devtools file (for measuring
+        // performance on a real install; the inspector is only reachable over USB debugging)
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 || runCatching { File(storage.root, ".devtools").exists() }.getOrDefault(false)) {
+            WebView.setWebContentsDebuggingEnabled(true)
         }
 
         storage.ensureFiles()
